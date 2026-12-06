@@ -231,6 +231,11 @@ exports.Prisma.PasswordResetTokenScalarFieldEnum = {
   createdAt: 'createdAt'
 };
 
+exports.Prisma.SeasonScalarFieldEnum = {
+  year: 'year',
+  finishedAt: 'finishedAt'
+};
+
 exports.Prisma.SortOrder = {
   asc: 'asc',
   desc: 'desc'
@@ -267,7 +272,8 @@ exports.Prisma.ModelName = {
   Race: 'Race',
   RaceExtraVote: 'RaceExtraVote',
   RaceScore: 'RaceScore',
-  PasswordResetToken: 'PasswordResetToken'
+  PasswordResetToken: 'PasswordResetToken',
+  Season: 'Season'
 };
 
 /**

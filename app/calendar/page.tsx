@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { getRaces } from "@/app/actions/races";
 import { Share2 } from "lucide-react";
 import { toast } from "sonner";
+import SeasonWrappedBanner from "@/app/components/SeasonWrappedBanner";
 
 const trackSlugs: Record<number, string> = {
     1: "melbourne",
@@ -210,6 +211,8 @@ export default function CalendarPage() {
                     <Share2 className="w-4 h-4" /> Zaproś do gry
                 </button> */}
             </div>
+
+            <SeasonWrappedBanner className="px-4 mb-6" />
 
             {/* Calendar Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 px-4">

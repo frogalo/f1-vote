@@ -17,6 +17,7 @@ import {
   User,
   Trophy,
 } from "lucide-react";
+import SeasonWrappedBanner from "@/app/components/SeasonWrappedBanner";
 
 type LeaderboardUser = {
   id: string;
@@ -166,6 +167,8 @@ export default function LeaderboardContent() {
 
   return (
     <div className="min-h-screen bg-brand-dark pb-28 font-sans text-white">
+      <SeasonWrappedBanner className="px-4 pt-6" />
+
       {/* ── HEADER ── */}
       <div className="relative overflow-hidden px-6 pb-4 pt-12">
         <div className="pointer-events-none absolute -right-20 -top-20 h-60 w-60 rounded-full bg-brand-red/8 blur-[100px]" />

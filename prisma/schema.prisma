@@ -169,3 +169,8 @@ model PasswordResetToken {
   @@index([userId])
 }
 
+
+model Season {
+  year       Int       @id
+  finishedAt DateTime? // Set by admin via "Zakończ sezon" — unlocks the season summary for everyone
+}

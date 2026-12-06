@@ -12,6 +12,8 @@ import { logoutUser } from "@/app/actions/auth";
 import { clsx } from "clsx";
 import ReactCountryFlag from "react-country-flag";
 import FinishRaceModal from "./FinishRaceModal";
+import { getSeasonStatus, finishSeason, reopenSeason, type SeasonStatus } from "@/app/actions/season";
+import Link from "next/link";
 
 // Warsaw timezone formatter
 const WARSAW_TZ = "Europe/Warsaw";
@@ -161,6 +163,8 @@ export default function AdminPage() {
     const [selectedUser, setSelectedUser] = useState<UserDetails | null>(null);
     const [detailsLoading, setDetailsLoading] = useState(false);
     const [finishingRace, setFinishingRace] = useState<Race | null>(null);
+    const [seasonStatus, setSeasonStatus] = useState<SeasonStatus | null>(null);
+    const [seasonBusy, setSeasonBusy] = useState(false);
     const [resetLink, setResetLink] = useState<string | null>(null);
     const [generatingLink, setGeneratingLink] = useState(false);
 
@@ -176,7 +180,62 @@ export default function AdminPage() {
         }
     }, [user]);
 
+    async function loadSeasonStatus() {
+        try {
+            const status = await getSeasonStatus();
+            setSeasonStatus(status);
+            return status;
+        } catch {
+            return null;
+        }
+    }
+
+    async function handleRaceFinished() {
+        setFinishingRace(null);
+        await loadData();
+        const status = await loadSeasonStatus();
+        if (status?.canFinish && !status.finished) {
+            setActiveTab("races");
+            toast.success("To był ostatni wyścig sezonu! Możesz teraz zakończyć sezon.", { duration: 8000 });
+            setTimeout(() => document.getElementById("season-card")?.scrollIntoView({ behavior: "smooth", block: "center" }), 300);
+        }
+    }
+
+    async function handleFinishSeason() {
+        if (!seasonStatus) return;
+        const force = !seasonStatus.canFinish;
+        const msg = force
+            ? `Nie wszystkie wyścigi są zakończone (${seasonStatus.pendingRaces.length}). Mimo to zakończyć sezon ${seasonStatus.year} i udostępnić podsumowanie wszystkim graczom?`
+            : `Zakończyć sezon ${seasonStatus.year}? Podsumowanie sezonu stanie się dostępne dla wszystkich graczy.`;
+        if (!confirm(msg)) return;
+        setSeasonBusy(true);
+        try {
+            const res = await finishSeason(force);
+            if (res.error) toast.error(res.error);
+            else toast.success("Sezon zakończony! Podsumowanie jest już dostępne dla wszystkich 🏁");
+            await loadSeasonStatus();
+        } catch (e: unknown) {
+            toast.error(e instanceof Error ? e.message : "Błąd zakończenia sezonu");
+        } finally {
+            setSeasonBusy(false);
+        }
+    }
+
+    async function handleReopenSeason() {
+        if (!confirm("Cofnąć zakończenie sezonu? Podsumowanie zniknie dla graczy.")) return;
+        setSeasonBusy(true);
+        try {
+            const res = await reopenSeason();
+            if (res.error) toast.error(res.error);
+            else toast.success("Sezon ponownie otwarty");
+            await loadSeasonStatus();
+        } finally {
+            setSeasonBusy(false);
+        }
+    }
+
     async function loadData() {
+        loadSeasonStatus();
         setDataLoading(true);
         try {
             const [teamsData, driversData, usersData, racesData] = await Promise.all([
@@ -852,6 +911,75 @@ export default function AdminPage() {
                         )}
                      </div>
 
+                    {/* Season close / summary */}
+                    {seasonStatus && (
+                        <div
+                            id="season-card"
+                            className={clsx(
+                                "mb-8 rounded-3xl border p-5",
+                                seasonStatus.finished
+                                    ? "border-green-500/30 bg-green-900/10"
+                                    : seasonStatus.canFinish
+                                        ? "border-[#E60000]/50 bg-[#E60000]/10 shadow-lg shadow-red-900/20"
+                                        : "border-white/5 bg-[#1C1C1E]"
+                            )}
+                        >
+                            <div className="flex items-start gap-4">
+                                <div className="text-3xl">{seasonStatus.finished ? "🏁" : seasonStatus.canFinish ? "🏆" : "⏳"}</div>
+                                <div className="flex-1 min-w-0">
+                                    <div className="text-[10px] font-black uppercase tracking-[0.25em] text-gray-500">Sezon {seasonStatus.year}</div>
+                                    <div className="text-lg font-black text-white">
+                                        {seasonStatus.finished
+                                            ? "Sezon zakończony — podsumowanie dostępne dla graczy"
+                                            : seasonStatus.canFinish
+                                                ? "Wszystkie wyścigi zakończone. Czas zamknąć sezon!"
+                                                : `Do końca sezonu: ${seasonStatus.pendingRaces.length} ${seasonStatus.pendingRaces.length === 1 ? "wyścig" : "wyścigów"}`}
+                                    </div>
+                                    {!seasonStatus.finished && !seasonStatus.canFinish && (
+                                        <div className="mt-1 text-xs text-gray-500 truncate">
+                                            {seasonStatus.pendingRaces
+                                                .slice(0, 4)
+                                                .map(r => `R${r.round}${r.sprintPending && !r.racePending ? " (sprint)" : ""}`)
+                                                .join(", ")}
+                                            {seasonStatus.pendingRaces.length > 4 ? "…" : ""}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                            <div className="mt-4 flex flex-wrap gap-2">
+                                {!seasonStatus.finished && (
+                                    <button
+                                        onClick={handleFinishSeason}
+                                        disabled={seasonBusy}
+                                        className={clsx(
+                                            "flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-black uppercase tracking-wider transition-all disabled:opacity-50",
+                                            seasonStatus.canFinish
+                                                ? "bg-[#E60000] text-white hover:bg-red-700"
+                                                : "bg-[#2C2C2E] text-gray-400 hover:bg-white/10"
+                                        )}
+                                    >
+                                        <Flag className="w-4 h-4" /> Zakończ sezon
+                                    </button>
+                                )}
+                                <Link
+                                    href="/season/wrapped"
+                                    className="flex items-center gap-2 rounded-xl bg-[#2C2C2E] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white hover:bg-white/10"
+                                >
+                                    <Trophy className="w-4 h-4" /> {seasonStatus.finished ? "Podsumowanie" : "Podgląd podsumowania"}
+                                </Link>
+                                {seasonStatus.finished && (
+                                    <button
+                                        onClick={handleReopenSeason}
+                                        disabled={seasonBusy}
+                                        className="flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-gray-500 hover:text-white disabled:opacity-50"
+                                    >
+                                        <Unlock className="w-4 h-4" /> Cofnij zakończenie
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
                     {showForm && (
                         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[70] flex items-center justify-center p-4">
                             <div className="bg-[#1C1C1E] border border-white/10 rounded-3xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
@@ -1133,7 +1261,7 @@ export default function AdminPage() {
                         <FinishRaceModal
                             race={finishingRace}
                             onClose={() => setFinishingRace(null)}
-                            onFinished={() => { setFinishingRace(null); loadData(); }}
+                            onFinished={handleRaceFinished}
                         />
                     )}
                 </>
