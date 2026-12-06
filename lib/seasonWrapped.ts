@@ -561,7 +561,7 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
             description: () => "Największe średnie odchylenie typów. Typy z serca, nie z tabelki.",
         },
         {
-            id: "steady", emoji: "🧊", title: "Pan Stabilny", tone: "blue", dir: "min", minPlayers: 3,
+            id: "steady", emoji: "🧊", title: "Oaza spokoju", tone: "blue", dir: "min", minPlayers: 3,
             metric: m => (m.raceScores.length >= 3 ? round1(m.std) : null),
             value: v => `±${v} pkt między rundami`,
             description: () => "Najbardziej równe wyniki w sezonie. Żadnych wzlotów, żadnych upadków.",
