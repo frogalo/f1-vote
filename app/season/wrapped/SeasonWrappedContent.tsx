@@ -6,7 +6,6 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
     ArrowDownRight,
     ArrowUpRight,
-    Check,
     ChevronLeft,
     ChevronRight,
     Crown,
@@ -49,8 +48,19 @@ import {
 } from "./components/InteractiveSlides";
 import {
     ChampionForecastSlide,
+    MySeasonPredictionSlide,
+    SeasonPredictionRankingSlide,
     StandingsRaceSimulationSlide,
 } from "./components/StorySpecialSlides";
+
+function plForm(n: number, one: string, few: string, many: string) {
+    const abs = Math.abs(n);
+    if (abs === 1) return one;
+    const d = abs % 10;
+    const dd = abs % 100;
+    if (d >= 2 && d <= 4 && (dd < 12 || dd > 14)) return few;
+    return many;
+}
 
 /* ───────────────────────── Slide Types ───────────────────────── */
 type TransitionMode = "sweep" | "zoom" | "rise";
@@ -100,13 +110,13 @@ function SlideContainer({
 
 /* ───────────────────────── Slide Builder ───────────────────────── */
 function buildSlides(data: SeasonWrappedData, viewerName: string | null): SlideDef[] {
-    const { group, me, awards, standings, quizzes, roundMeta } = data;
+    const { group, me, awards, standings, seasonPredictionStandings, quizzes, roundMeta } = data;
     const members = new Map(data.members.map(m => [m.id, m]));
     const myAwards = me ? awards.filter(a => me.awardIds.includes(a.id)) : [];
     const champ = group.actualStandings[0];
     const slides: SlideDef[] = [];
 
-    /* 1. INTRO — 5 Red Lights Out Sequence (Zero "Wrapped") */
+    /* 1. INTRO — Clean, natural Polish opening */
     slides.push({
         key: "intro",
         label: "Start",
@@ -141,10 +151,18 @@ function buildSlides(data: SeasonWrappedData, viewerName: string | null): SlideD
                 </motion.div>
 
                 <motion.p variants={riseItem} className="mt-5 max-w-[290px] text-sm leading-relaxed text-zinc-300">
-                    {viewerName ? `${viewerName}, flaga w szachownicę opadła.` : "Flaga w szachownicę opadła."}{" "}
-                    <span className="font-bold text-white">{group.roundsCount} wyścigów</span>
-                    {group.sprintsCount > 0 ? `, ${group.sprintsCount} sprintów` : ""} i{" "}
-                    <span className="font-bold text-white">{group.membersCount} graczy</span> na starcie.
+                    {viewerName ? `${viewerName}, sezon dobiegł końca.` : "Sezon dobiegł końca."}{" "}
+                    <span className="font-bold text-white">
+                        {group.roundsCount} {plForm(group.roundsCount, "wyścig", "wyścigi", "wyścigów")}
+                    </span>
+                    {group.sprintsCount > 0
+                        ? `, ${group.sprintsCount} ${plForm(group.sprintsCount, "sprint", "sprinty", "sprintów")}`
+                        : ""}{" "}
+                    i{" "}
+                    <span className="font-bold text-white">
+                        {group.membersCount} {plForm(group.membersCount, "gracz", "graczy", "graczy")}
+                    </span>
+                    . Zobacz, jak poszło.
                 </motion.p>
 
                 <motion.button
@@ -156,7 +174,7 @@ function buildSlides(data: SeasonWrappedData, viewerName: string | null): SlideD
                     }}
                     className="mt-9 inline-flex items-center gap-2 rounded-full bg-[#E60000] px-6 py-3 text-xs font-black uppercase tracking-[0.18em] text-white shadow-[0_12px_28px_rgba(230,0,0,0.45)] transition hover:bg-[#ff1919] active:scale-95"
                 >
-                    Wjeżdżamy na tor
+                    Rozpocznij
                     <motion.span
                         animate={{ x: [0, 5, 0] }}
                         transition={{ duration: 1.2, repeat: Infinity, ease: "easeInOut" }}
@@ -168,12 +186,12 @@ function buildSlides(data: SeasonWrappedData, viewerName: string | null): SlideD
         ),
     });
 
-    /* 2. GROUP NUMBERS — Asymmetric Editorial Telemetry (No 2x2 Grid!) */
+    /* 2. GROUP NUMBERS — Asymmetric Editorial Stats */
     slides.push({
         key: "group-numbers",
         label: "Liczby",
         theme: "telemetry",
-        watermark: "TELEMETRIA",
+        watermark: "LICZBY",
         durationMs: 8000,
         transitionMode: "sweep",
         render: () => {
@@ -671,12 +689,12 @@ function buildSlides(data: SeasonWrappedData, viewerName: string | null): SlideD
             ),
         });
 
-        /* 7. MY JOURNEY — Interactive Season Telemetry Chart & Momentum */
+        /* 7. MY JOURNEY — Interactive Season Chart & Momentum */
         slides.push({
             key: "my-journey",
             label: "Przebieg",
             theme: "sprint",
-            watermark: "SPRINT",
+            watermark: "SEZON",
             durationMs: 9500,
             transitionMode: "sweep",
             render: () => {
@@ -766,7 +784,7 @@ function buildSlides(data: SeasonWrappedData, viewerName: string | null): SlideD
             key: "my-drivers",
             label: "Kierowcy",
             theme: "emerald",
-            watermark: "PADDOCK",
+            watermark: "KIEROWCY",
             durationMs: 8500,
             transitionMode: "sweep",
             render: () => {
@@ -874,109 +892,22 @@ function buildSlides(data: SeasonWrappedData, viewerName: string | null): SlideD
             },
         });
 
-        /* 9. PRE-SEASON PREDICTIONS VS REALITY — Timing Flip Board */
+        /* 9. FULL PRE-SEASON RANKING VS REALITY — All drivers + exact diffs */
         if (me.seasonPrediction) {
             const sp = me.seasonPrediction;
             slides.push({
                 key: "my-season-pred",
-                label: "Typy z marca",
+                label: "Twój ranking sezonu",
                 theme: "crystal",
                 watermark: "PROGNOZA",
-                durationMs: 9000,
+                durationMs: null,
                 transitionMode: "rise",
                 render: () => (
-                    <SlideContainer>
-                        <motion.h2
-                            variants={riseItem}
-                            className="font-f1-display text-[40px] font-black uppercase leading-[0.92] tracking-[-0.02em] text-white"
-                        >
-                            {sp.championCorrect ? (
-                                <>
-                                    Trafione w marcu! <span className="text-amber-400">{sp.predictedChampion}</span> mistrzem
-                                </>
-                            ) : (
-                                <>
-                                    Twój typ z marca: <span className="text-amber-400">{sp.predictedChampion}</span>
-                                </>
-                            )}
-                        </motion.h2>
-
-                        <motion.p variants={riseItem} className="mt-2 text-xs font-medium text-amber-100/75">
-                            {sp.exact} idealnych pozycji · {sp.close} w granicach ±2 ·{" "}
-                            <span className="font-bold text-white">P{sp.rankInGroup}</span> w grupie za trafność
-                        </motion.p>
-
-                        {/* Flip-Board Timing Tower */}
-                        <div className="mt-5 space-y-1.5">
-                            <div className="font-f1-mono flex items-center justify-between px-3 text-[9px] font-bold uppercase tracking-[0.2em] text-white/45">
-                                <span>Typ z marca</span>
-                                <span>Meta {data.year}</span>
-                            </div>
-                            {sp.top.map(t => {
-                                const diff = t.actualPos == null ? null : t.actualPos - t.pos;
-                                const exact = diff === 0;
-                                const close = diff != null && Math.abs(diff) <= 2 && !exact;
-                                return (
-                                    <motion.div
-                                        key={t.pos}
-                                        variants={riseItem}
-                                        className={clsx(
-                                            "flex items-center gap-3 rounded-xl border px-3 py-2.5",
-                                            exact
-                                                ? "border-emerald-400/45 bg-emerald-500/15"
-                                                : "border-white/10 bg-black/40",
-                                        )}
-                                    >
-                                        <span className="font-f1-mono w-7 text-xs font-extrabold text-amber-300/80">
-                                            P{t.pos}
-                                        </span>
-                                        <span
-                                            className="h-4 w-1 rounded-full"
-                                            style={{ backgroundColor: t.color || "#F59E0B" }}
-                                        />
-                                        <span className="flex-1 truncate text-sm font-bold text-white">
-                                            {t.driver}
-                                        </span>
-                                        <span
-                                            className={clsx(
-                                                "font-f1-mono rounded-md px-2 py-0.5 text-[11px] font-extrabold tabular-nums",
-                                                exact
-                                                    ? "bg-emerald-400 text-black"
-                                                    : close
-                                                      ? "bg-amber-400/20 text-amber-200"
-                                                      : "bg-white/10 text-white/70",
-                                            )}
-                                        >
-                                            {t.actualPos == null ? "—" : exact ? `P${t.actualPos} ✓` : `P${t.actualPos}`}
-                                        </span>
-                                    </motion.div>
-                                );
-                            })}
-                        </div>
-
-                        {me.seasonExtras.length > 0 && (
-                            <div className="mt-4 space-y-1.5 border-t border-white/10 pt-3">
-                                {me.seasonExtras.map(e => (
-                                    <motion.div
-                                        key={e.label}
-                                        variants={riseItem}
-                                        className="flex items-center justify-between gap-2 text-xs"
-                                    >
-                                        <span className="truncate text-white/65">{e.label}</span>
-                                        <span
-                                            className={clsx(
-                                                "inline-flex shrink-0 items-center gap-1 font-bold",
-                                                e.correct ? "text-emerald-300" : "text-white/50",
-                                            )}
-                                        >
-                                            {e.correct ? <Check className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
-                                            {e.predicted}
-                                        </span>
-                                    </motion.div>
-                                ))}
-                            </div>
-                        )}
-                    </SlideContainer>
+                    <MySeasonPredictionSlide
+                        year={data.year}
+                        prediction={sp}
+                        extras={me.seasonExtras}
+                    />
                 ),
             });
         }
@@ -1038,7 +969,26 @@ function buildSlides(data: SeasonWrappedData, viewerName: string | null): SlideD
         }
     }
 
-    /* 12. GROUP GALA — Broadcast Awards Ceremony with Descriptions & Top 3 */
+    /* 9B. SEPARATE GROUP LEADERBOARD FOR PRE-SEASON PREDICTIONS */
+    if (seasonPredictionStandings.length >= 2) {
+        slides.push({
+            key: "season-pred-ranking",
+            label: "Ranking przewidywań",
+            theme: "telemetry",
+            watermark: "RANKING",
+            durationMs: null,
+            transitionMode: "sweep",
+            render: () => (
+                <SeasonPredictionRankingSlide
+                    year={data.year}
+                    standings={seasonPredictionStandings}
+                    viewerId={data.viewerId}
+                />
+            ),
+        });
+    }
+
+    /* 12. GROUP GALA — Broadcast Awards Ceremony with Blur-to-Reveal, Descriptions & Top 3 */
     slides.push({
         key: "gala",
         label: "Gala nagród",
@@ -1454,7 +1404,7 @@ export default function SeasonWrappedContent({
                     ))}
                 </div>
                 <p className="font-f1-mono mt-6 text-[11px] font-bold uppercase tracking-[0.28em] text-zinc-400">
-                    Ładowanie telemetrii sezonu…
+                    Wczytywanie podsumowania…
                 </p>
             </div>
         );

@@ -213,11 +213,7 @@ export function StartingLightsGantry({ onLightsOut }: { onLightsOut?: () => void
                     color: effectiveLightsOut ? "#22C55E" : effectiveLitCount > 0 ? "#FF5252" : "#A1A1AA",
                 }}
             >
-                {effectiveLightsOut
-                    ? "ŚWIATŁA ZGASŁY · START"
-                    : effectiveLitCount > 0
-                      ? `SEKWENCJA ${effectiveLitCount}/5`
-                      : "USTAWIENIE NA POLACH"}
+                {effectiveLightsOut ? "START" : effectiveLitCount > 0 ? `${effectiveLitCount} / 5` : "F1 TYPY"}
             </motion.div>
         </div>
     );

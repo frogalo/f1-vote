@@ -115,6 +115,28 @@ export type SWStanding = {
 
 export type SWRoundPoint = { round: number; label: string; points: number; cumulative: number; rank: number };
 
+export type SWSeasonPredRow = {
+    pos: number;
+    driver: string;
+    actualPos: number | null;
+    diff: number | null; // actualPos - pos
+    color: string | null;
+};
+
+export type SWSeasonPredStanding = {
+    userId: string;
+    name: string;
+    avatar: string;
+    rank: number;
+    score: number;
+    maxScore: number;
+    exact: number;
+    close: number;
+    avgError: number;
+    championCorrect: boolean;
+    predictedChampion: string | null;
+};
+
 export type SWChampPredictionRow = {
     userId: string;
     predictedDriver: string;
@@ -176,10 +198,12 @@ export type SWPersonal = {
         championCorrect: boolean;
         exact: number;
         close: number; // within 2 positions (incl. exact)
+        avgError: number;
         score: number;
         maxScore: number;
         rankInGroup: number;
         top: { pos: number; driver: string; actualPos: number | null; color: string | null }[];
+        full: SWSeasonPredRow[];
     } | null;
     seasonExtras: { label: string; predicted: string; actual: string; correct: boolean }[];
     awardIds: string[];
@@ -210,6 +234,7 @@ export type SeasonWrappedData = {
     viewerId: string | null;
     members: SWMember[];
     standings: SWStanding[];
+    seasonPredictionStandings: SWSeasonPredStanding[];
     roundLabels: string[];
     roundMeta: { round: number; label: string }[];
     group: SWGroup;
@@ -670,7 +695,7 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
             metric: m => m.climb,
             value: v => `+${v} ${pl(v, "pozycja", "pozycje", "pozycji")} w 2. połowie`,
             rankValue: v => `+${v} poz.`,
-            description: () => "Największy awans w tabeli generalnej od półmetka sezonu aż do flagi w szachownicę.",
+            description: () => "Największy awans w tabeli generalnej od półmetka do końca sezonu.",
         },
         {
             id: "faller", emoji: "🪂", title: "Spadochroniarz", tone: "gray", dir: "max", min: 1,
@@ -698,7 +723,7 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
             metric: m => (m.contrarian > 0 ? round1(m.contrarian) : null),
             value: v => `śr. ${v} poz. od typów grupy`,
             rankValue: v => `±${v} poz.`,
-            description: () => "Typy najbliższe średniej całej grupy — idealne wyczucie padokowego konsensusu.",
+            description: () => "Typy najbliższe średniej całej grupy — zgodność z większością głosów.",
         },
         {
             id: "autopilot", emoji: "😴", title: "Autopilot", tone: "gray", dir: "max", min: 1,
@@ -1027,6 +1052,41 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
         championPredictions,
     };
 
+    // ───────────────────────── Pre-season Prediction Leaderboard ─────────────────────────
+    const predEligible = all.filter(m => m.hasSeasonPrediction);
+    const predRanks = rankBy(predEligible, m => m.seasonPredScore);
+    const seasonPredictionStandings: SWSeasonPredStanding[] = predEligible
+        .map(m => {
+            const u = userById.get(m.id)!;
+            const sv = (svByUser.get(m.id) ?? []).sort((a, b) => a.position - b.position);
+            const errs = sv
+                .map((v, i) => {
+                    const a = actualOrder.indexOf(v.driverId);
+                    return a === -1 ? null : Math.abs(i - a);
+                })
+                .filter((x): x is number => x != null);
+            return {
+                userId: m.id,
+                name: u.name,
+                avatar: u.avatar,
+                rank: predRanks.get(m) ?? 1,
+                score: m.seasonPredScore,
+                maxScore: sv.length * 3,
+                exact: m.seasonExact,
+                close: m.seasonClose,
+                avgError: errs.length ? round1(mean(errs)) : 0,
+                championCorrect: m.championCorrect,
+                predictedChampion: sv[0] ? dName(sv[0].driverId) : null,
+            };
+        })
+        .sort(
+            (a, b) =>
+                a.rank - b.rank ||
+                b.exact - a.exact ||
+                a.avgError - b.avgError ||
+                a.name.localeCompare(b.name),
+        );
+
     // ───────────────────────── Personal ─────────────────────────
     let me: SWPersonal | null = null;
     const vm = input.viewerId ? metrics.get(input.viewerId) : undefined;
@@ -1049,23 +1109,33 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
             .map(([d, e]) => ({ d, avg: e.sum / e.n }))
             .sort((a, b) => b.avg - a.avg)[0];
 
-        // Season prediction
+        // Season prediction (full ranking + diffs)
         let seasonPrediction: SWPersonal["seasonPrediction"] = null;
         const sv = (svByUser.get(vm.id) ?? []).sort((a, b) => a.position - b.position);
         if (sv.length && actualOrder.length) {
-            const predRanks = rankBy(all.filter(m => m.hasSeasonPrediction), m => m.seasonPredScore);
+            const full: SWSeasonPredRow[] = sv.map((v, i) => {
+                const a = actualOrder.indexOf(v.driverId);
+                const actualPos = a === -1 ? null : a + 1;
+                return {
+                    pos: i + 1,
+                    driver: dName(v.driverId),
+                    actualPos,
+                    diff: actualPos == null ? null : actualPos - (i + 1),
+                    color: dColor(v.driverId),
+                };
+            });
+            const validErrs = full.map(f => (f.diff == null ? null : Math.abs(f.diff))).filter((x): x is number => x != null);
             seasonPrediction = {
                 predictedChampion: dName(sv[0].driverId),
                 championCorrect: vm.championCorrect,
                 exact: vm.seasonExact,
                 close: vm.seasonClose,
+                avgError: validErrs.length ? round1(mean(validErrs)) : 0,
                 score: vm.seasonPredScore,
                 maxScore: sv.length * 3,
                 rankInGroup: predRanks.get(vm) ?? 0,
-                top: sv.slice(0, 5).map((v, i) => {
-                    const a = actualOrder.indexOf(v.driverId);
-                    return { pos: i + 1, driver: dName(v.driverId), actualPos: a === -1 ? null : a + 1, color: dColor(v.driverId) };
-                }),
+                top: full.slice(0, 5).map(f => ({ pos: f.pos, driver: f.driver, actualPos: f.actualPos, color: f.color })),
+                full,
             };
         }
 
@@ -1189,16 +1259,16 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
             const ordered = shuffleDeterministic(uniqueChoices, 11, r => String(r.round));
             quizzes.push({
                 id: "best-gp",
-                tag: "Twój szczyt",
+                tag: "Najlepszy weekend",
                 question: "Które Grand Prix dało Ci najwięcej punktów?",
-                subtitle: "Sprawdź pamięć zanim odsłonimy pełną telemetrię",
+                subtitle: "Sprawdź, jak dobrze pamiętasz swój sezon",
                 options: ordered.map(r => ({
                     id: String(r.round),
                     label: labelOf(r.round),
                     meta: `Runda ${r.round}`,
                 })),
                 correctId: String(bestRace.round),
-                reveal: `${labelOf(bestRace.round)} — zgarnąłeś wtedy aż ${bestRace.points} pkt!`,
+                reveal: `${labelOf(bestRace.round)} — zdobyłeś wtedy aż ${bestRace.points} pkt!`,
             });
         }
     } else if (raceAvgs.length >= 3) {
@@ -1233,16 +1303,16 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
             const ordered = shuffleDeterministic(picks, 23, r => String(r.round));
             quizzes.push({
                 id: "hardest-gp",
-                tag: "Chaos na torze",
+                tag: "Najtrudniejszy GP",
                 question: "Które Grand Prix okazało się najtrudniejsze dla całej grupy?",
-                subtitle: "Weekend, który wywrócił niemal wszystkie kupony",
+                subtitle: "Weekend z najniższą średnią punktów",
                 options: ordered.map(r => ({
                     id: String(r.round),
                     label: labelOf(r.round),
                     meta: `Runda ${r.round}`,
                 })),
                 correctId: String(hard.round),
-                reveal: `${labelOf(hard.round)} — grupa zdobyła tam średnio zaledwie ${round1(hard.avg)} pkt.`,
+                reveal: `${labelOf(hard.round)} — średnia grupy wyniosła tam zaledwie ${round1(hard.avg)} pkt.`,
             });
         }
     }
@@ -1258,16 +1328,16 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
             const ordered = shuffleDeterministic(choices, 37, x => x[0]);
             quizzes.push({
                 id: "best-driver",
-                tag: "Twój wspólnik",
+                tag: "Twój faworyt",
                 question: "Który kierowca przyniósł Ci najwięcej punktów w całym sezonie?",
-                subtitle: "Twój najpewniejszy punkt na karcie typowań",
+                subtitle: "Kierowca, na którym zarobiłeś najwięcej punktów",
                 options: ordered.map(([slug]) => ({
                     id: slug,
                     label: dName(slug),
                     meta: driverMap.get(slug)?.teamName ?? "Kierowca F1",
                 })),
                 correctId: bestD[0],
-                reveal: `${dName(bestD[0])} — typowanie na niego dało Ci łącznie ${bestD[1]} pkt!`,
+                reveal: `${dName(bestD[0])} — typy na niego dały Ci łącznie ${bestD[1]} pkt!`,
             });
         }
     } else if (diffs.length >= 3 && underrated && underrated.diff > 0) {
@@ -1364,6 +1434,7 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
         viewerId: input.viewerId,
         members: memberUsers.map(u => ({ id: u.id, name: u.name, avatar: u.avatar })),
         standings,
+        seasonPredictionStandings,
         roundLabels,
         roundMeta,
         group,

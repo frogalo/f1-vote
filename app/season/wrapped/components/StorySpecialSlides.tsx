@@ -17,7 +17,12 @@ import {
     Sparkles,
     Trophy,
 } from "lucide-react";
-import type { SWChampPredictionRow, SWStanding } from "@/lib/seasonWrapped";
+import type {
+    SWChampPredictionRow,
+    SWPersonal,
+    SWSeasonPredStanding,
+    SWStanding,
+} from "@/lib/seasonWrapped";
 import {
     DriverAvatar,
     EASE_EXPO,
@@ -452,7 +457,7 @@ export function StandingsRaceSimulationSlide({
                             className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/45 bg-amber-400/18 px-3 py-1.5"
                         >
                             <span className="font-f1-mono flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
-                                <Flag className="h-3.5 w-3.5" /> Meta sezonu · Tabela końcowa
+                                <Flag className="h-3.5 w-3.5" /> Koniec sezonu · Tabela końcowa
                             </span>
                             <button
                                 type="button"
@@ -641,7 +646,7 @@ export function StandingsRaceSimulationSlide({
                                 <div className="my-1.5 flex items-center gap-2 px-1">
                                     <span className="h-px flex-1 bg-amber-400/30" />
                                     <span className="font-f1-mono text-[8px] font-extrabold uppercase tracking-[0.22em] text-amber-300/75">
-                                        Strefa podium · Top 3
+                                        Top 3
                                     </span>
                                     <span className="h-px flex-1 bg-amber-400/30" />
                                 </div>
@@ -673,6 +678,377 @@ export function StandingsRaceSimulationSlide({
                         R{totalRounds}
                     </span>
                 </div>
+            </div>
+        </motion.div>
+    );
+}
+
+/* ───────────────────────── 3. Full User Season Prediction vs Reality (All Drivers + Diffs) ───────────────────────── */
+export function MySeasonPredictionSlide({
+    year,
+    prediction,
+    extras,
+}: {
+    year: number;
+    prediction: NonNullable<SWPersonal["seasonPrediction"]>;
+    extras: SWPersonal["seasonExtras"];
+}) {
+    const reduced = useReducedMotion();
+
+    return (
+        <motion.div
+            className="relative z-10 mx-auto flex h-full w-full max-w-md flex-col justify-start px-5 pb-16 pt-16"
+            variants={slideStagger}
+            initial="hidden"
+            animate="visible"
+        >
+            <motion.h2
+                variants={riseItem}
+                className="font-f1-display text-[36px] font-black uppercase leading-[0.92] tracking-[-0.02em] text-white"
+            >
+                Twój ranking <span className="text-amber-400">przed sezonem</span>
+            </motion.h2>
+
+            {/* Summary KPI Strip */}
+            <motion.div
+                variants={riseItem}
+                className="mt-2.5 grid grid-cols-3 gap-2 rounded-xl border border-white/12 bg-black/45 p-2.5 text-center"
+            >
+                <div>
+                    <div className="font-f1-display text-2xl font-black leading-none text-emerald-300 tabular-nums">
+                        {prediction.exact}
+                    </div>
+                    <div className="font-f1-mono mt-0.5 text-[9px] font-bold uppercase tracking-wider text-white/55">
+                        Dokładne
+                    </div>
+                </div>
+                <div>
+                    <div className="font-f1-display text-2xl font-black leading-none text-amber-300 tabular-nums">
+                        ±{prediction.avgError}
+                    </div>
+                    <div className="font-f1-mono mt-0.5 text-[9px] font-bold uppercase tracking-wider text-white/55">
+                        Śr. różnica
+                    </div>
+                </div>
+                <div>
+                    <div className="font-f1-display text-2xl font-black leading-none text-white tabular-nums">
+                        P{prediction.rankInGroup}
+                    </div>
+                    <div className="font-f1-mono mt-0.5 text-[9px] font-bold uppercase tracking-wider text-white/55">
+                        W grupie
+                    </div>
+                </div>
+            </motion.div>
+
+            {/* Column Header */}
+            <div className="font-f1-mono mt-3 flex items-center gap-2 px-3 text-[9px] font-bold uppercase tracking-[0.18em] text-white/50">
+                <span className="w-7">Typ</span>
+                <span className="flex-1">Kierowca</span>
+                <span className="w-12 text-center">Wynik</span>
+                <span className="w-16 text-right">Różnica</span>
+            </div>
+
+            {/* Full Scrollable Driver Diff List */}
+            <div className="relative mt-1.5 min-h-0 flex-1">
+                <div
+                    className="summary-scroll -mx-1 h-full space-y-1.5 overflow-y-auto overscroll-contain px-1 pb-8"
+                    data-scroll
+                >
+                    {prediction.full.map((row, idx) => {
+                        const absDiff = row.diff == null ? null : Math.abs(row.diff);
+                        const exact = absDiff === 0;
+                        const close = absDiff != null && absDiff <= 2 && !exact;
+                        const far = absDiff != null && absDiff >= 5;
+
+                        // diff = actualPos - predictedPos: negative means finished HIGHER (better) than predicted
+                        const diffLabel =
+                            row.diff == null
+                                ? "—"
+                                : exact
+                                  ? "0 ✓"
+                                  : row.diff < 0
+                                    ? `▲ ${Math.abs(row.diff)}`
+                                    : `▼ ${row.diff}`;
+
+                        return (
+                            <motion.div
+                                key={`${row.pos}-${row.driver}`}
+                                initial={reduced ? { opacity: 1 } : { opacity: 0, y: 10 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{
+                                    duration: 0.3,
+                                    delay: Math.min(idx * 0.028, 0.35),
+                                    ease: EASE_EXPO,
+                                }}
+                                className={clsx(
+                                    "flex items-center gap-2 rounded-xl border px-3 py-2",
+                                    exact
+                                        ? "border-emerald-400/50 bg-emerald-500/16"
+                                        : close
+                                          ? "border-amber-400/25 bg-amber-400/[0.06]"
+                                          : "border-white/10 bg-black/40",
+                                )}
+                            >
+                                <span className="font-f1-mono w-7 shrink-0 text-xs font-extrabold text-amber-300/85 tabular-nums">
+                                    P{row.pos}
+                                </span>
+                                <span
+                                    className="h-4 w-1 shrink-0 rounded-full"
+                                    style={{ backgroundColor: row.color || "#9CA3AF" }}
+                                />
+                                <span className="min-w-0 flex-1 truncate text-xs font-bold text-white">
+                                    {row.driver}
+                                </span>
+                                <span className="font-f1-mono w-12 shrink-0 text-center text-xs font-extrabold text-white/85 tabular-nums">
+                                    {row.actualPos == null ? "—" : `P${row.actualPos}`}
+                                </span>
+                                <span
+                                    className={clsx(
+                                        "font-f1-mono w-16 shrink-0 rounded-md px-1.5 py-0.5 text-center text-[10px] font-extrabold tabular-nums",
+                                        exact
+                                            ? "bg-emerald-400 text-black"
+                                            : close
+                                              ? "bg-amber-400/20 text-amber-200"
+                                              : far
+                                                ? "bg-rose-500/20 text-rose-200"
+                                                : "bg-white/10 text-white/75",
+                                    )}
+                                    title={
+                                        row.diff == null
+                                            ? undefined
+                                            : exact
+                                              ? "Dokładne trafienie"
+                                              : row.diff < 0
+                                                ? `Skończył ${Math.abs(row.diff)} poz. wyżej niż typowałeś`
+                                                : `Skończył ${row.diff} poz. niżej niż typowałeś`
+                                    }
+                                >
+                                    {diffLabel}
+                                </span>
+                            </motion.div>
+                        );
+                    })}
+
+                    {/* Season Extras inside scroll footer */}
+                    {extras.length > 0 && (
+                        <div className="mt-3 space-y-1.5 rounded-xl border border-white/10 bg-black/45 p-3">
+                            <div className="font-f1-mono text-[9px] font-bold uppercase tracking-[0.2em] text-amber-200/70">
+                                Dodatkowe typy sezonu {year}
+                            </div>
+                            {extras.map(e => (
+                                <div key={e.label} className="flex items-center justify-between gap-2 text-xs">
+                                    <span className="truncate text-white/70">{e.label}</span>
+                                    <span
+                                        className={clsx(
+                                            "inline-flex shrink-0 items-center gap-1 font-bold",
+                                            e.correct ? "text-emerald-300" : "text-white/50",
+                                        )}
+                                    >
+                                        {e.correct ? "✓" : "✗"} {e.predicted}
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
+                {/* Bottom scroll fade */}
+                <div
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-8"
+                    style={{
+                        background:
+                            "linear-gradient(to top, rgba(20, 12, 4, 0.92) 0%, rgba(20, 12, 4, 0) 100%)",
+                    }}
+                />
+            </div>
+        </motion.div>
+    );
+}
+
+/* ───────────────────────── 4. Separate Group Leaderboard for Pre-Season Predictions ───────────────────────── */
+export function SeasonPredictionRankingSlide({
+    year,
+    standings,
+    viewerId,
+}: {
+    year: number;
+    standings: SWSeasonPredStanding[];
+    viewerId: string | null;
+}) {
+    const reduced = useReducedMotion();
+    const maxScore = Math.max(1, standings[0]?.score ?? 1);
+    const podium = standings.slice(0, 3);
+    const podiumOrder = [podium[1], podium[0], podium[2]].filter(Boolean);
+
+    return (
+        <motion.div
+            className="relative z-10 mx-auto flex h-full w-full max-w-md flex-col justify-start px-5 pb-16 pt-16"
+            variants={slideStagger}
+            initial="hidden"
+            animate="visible"
+        >
+            <motion.h2
+                variants={riseItem}
+                className="font-f1-display text-[38px] font-black uppercase leading-[0.9] tracking-[-0.02em] text-white"
+            >
+                Ranking <span className="text-sky-400">przewidywań</span> {year}
+            </motion.h2>
+
+            <motion.p variants={riseItem} className="mt-1.5 text-xs text-sky-100/75">
+                Osobna tabela za trafność rankingu kierowców ustawionego przed sezonem
+            </motion.p>
+
+            {/* Compact Top 3 Podium Cards */}
+            {podiumOrder.length >= 2 && (
+                <div className="mt-4 grid grid-cols-3 items-end gap-2">
+                    {podiumOrder.map(s => {
+                        const isFirst = s.rank === 1;
+                        const isMe = s.userId === viewerId;
+                        return (
+                            <motion.div
+                                key={s.userId}
+                                variants={riseItem}
+                                className={clsx(
+                                    "flex flex-col items-center rounded-2xl border p-2.5 text-center",
+                                    isFirst
+                                        ? "border-amber-400/55 bg-amber-400/14 pb-3.5"
+                                        : isMe
+                                          ? "border-sky-400/55 bg-sky-500/15"
+                                          : "border-white/12 bg-black/40",
+                                )}
+                            >
+                                <span
+                                    className={clsx(
+                                        "font-f1-mono mb-1.5 rounded-full px-2 py-0.5 text-[9px] font-black",
+                                        s.rank === 1
+                                            ? "bg-amber-400 text-black"
+                                            : s.rank === 2
+                                              ? "bg-zinc-200 text-black"
+                                              : "bg-orange-500 text-white",
+                                    )}
+                                >
+                                    P{s.rank}
+                                </span>
+                                <DriverAvatar
+                                    src={s.avatar}
+                                    name={s.name}
+                                    size={isFirst ? 44 : 36}
+                                    ring={isFirst ? "ring-2 ring-amber-400" : "ring-1 ring-white/30"}
+                                />
+                                <div className="mt-1.5 w-full truncate text-xs font-extrabold text-white">
+                                    {s.name}
+                                </div>
+                                <div className="font-f1-mono text-xs font-black text-sky-300 tabular-nums">
+                                    {s.score} pkt
+                                </div>
+                                <div className="font-f1-mono text-[9px] text-white/60 tabular-nums">
+                                    ±{s.avgError} poz.
+                                </div>
+                            </motion.div>
+                        );
+                    })}
+                </div>
+            )}
+
+            {/* Full Scrollable Pre-Season Prediction Leaderboard */}
+            <div className="relative mt-3.5 min-h-0 flex-1">
+                <div
+                    className="summary-scroll -mx-1 h-full space-y-2 overflow-y-auto overscroll-contain px-1 pb-8"
+                    data-scroll
+                >
+                    {standings.map((s, idx) => {
+                        const isMe = s.userId === viewerId;
+                        const barPct = Math.max(10, Math.round((s.score / maxScore) * 100));
+                        return (
+                            <motion.div
+                                key={s.userId}
+                                initial={reduced ? { opacity: 1 } : { opacity: 0, x: -12 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                transition={{
+                                    duration: 0.35,
+                                    delay: Math.min(idx * 0.05, 0.4),
+                                    ease: EASE_EXPO,
+                                }}
+                                className={clsx(
+                                    "rounded-xl border p-2.5",
+                                    isMe
+                                        ? "border-sky-400/70 bg-sky-500/18"
+                                        : "border-white/10 bg-black/40",
+                                )}
+                            >
+                                <div className="flex items-center gap-2.5">
+                                    <span
+                                        className={clsx(
+                                            "font-f1-mono flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[11px] font-black tabular-nums",
+                                            s.rank === 1
+                                                ? "bg-amber-400 text-black"
+                                                : s.rank === 2
+                                                  ? "bg-zinc-200 text-black"
+                                                  : s.rank === 3
+                                                    ? "bg-orange-500 text-white"
+                                                    : "bg-white/10 text-white/75",
+                                        )}
+                                    >
+                                        {s.rank}
+                                    </span>
+                                    <DriverAvatar src={s.avatar} name={s.name} size={26} />
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="truncate text-xs font-extrabold text-white">
+                                                {s.name}
+                                            </span>
+                                            {isMe && (
+                                                <span className="font-f1-mono rounded bg-white px-1.5 py-0.5 text-[8px] font-black uppercase text-black">
+                                                    Ty
+                                                </span>
+                                            )}
+                                            {s.championCorrect && (
+                                                <span
+                                                    className="font-f1-mono inline-flex items-center gap-0.5 rounded bg-emerald-400/20 px-1.5 py-0.5 text-[8px] font-bold text-emerald-300"
+                                                    title="Trafiony mistrz świata"
+                                                >
+                                                    <Check className="h-2.5 w-2.5" /> Mistrz
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="font-f1-mono mt-0.5 text-[10px] text-white/60 tabular-nums">
+                                            {s.exact} dokładnych · {s.close} w ±2 · śr. ±{s.avgError} poz.
+                                        </div>
+                                    </div>
+                                    <div className="text-right">
+                                        <div className="font-f1-mono text-sm font-black text-white tabular-nums">
+                                            {s.score}
+                                        </div>
+                                        <div className="font-f1-mono text-[9px] text-white/45">pkt</div>
+                                    </div>
+                                </div>
+                                <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/10">
+                                    <motion.div
+                                        className="h-full rounded-full"
+                                        style={{
+                                            backgroundColor: s.rank === 1 ? "#FFB800" : "#00C8FF",
+                                            opacity: s.rank <= 3 ? 0.9 : 0.5,
+                                        }}
+                                        initial={{ width: reduced ? `${barPct}%` : 0 }}
+                                        animate={{ width: `${barPct}%` }}
+                                        transition={{
+                                            duration: 0.7,
+                                            delay: Math.min(idx * 0.05, 0.35),
+                                            ease: EASE_EXPO,
+                                        }}
+                                    />
+                                </div>
+                            </motion.div>
+                        );
+                    })}
+                </div>
+                <div
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-8"
+                    style={{
+                        background:
+                            "linear-gradient(to top, rgba(4, 15, 29, 0.92) 0%, rgba(4, 15, 29, 0) 100%)",
+                    }}
+                />
             </div>
         </motion.div>
     );

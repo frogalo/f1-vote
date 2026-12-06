@@ -36,13 +36,13 @@ export default function SeasonWrappedBanner({ className = "" }: { className?: st
                 </div>
                 <div className="relative min-w-0 flex-1">
                     <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#FF4D4D]">
-                        Sezon {year} · Meta
+                        Sezon {year} zakończony
                     </div>
                     <div className="text-base font-black leading-tight text-white">
                         Podsumowanie sezonu
                     </div>
                     <div className="mt-0.5 text-xs text-neutral-300">
-                        Twoja telemetria, quiz, nagrody i karta sezonu
+                        Statystyki, quiz, nagrody i klasyfikacja końcowa
                     </div>
                 </div>
                 <ChevronRight className="relative h-5 w-5 shrink-0 text-neutral-400 transition-transform duration-200 group-hover:translate-x-1 group-hover:text-white" />
