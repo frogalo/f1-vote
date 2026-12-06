@@ -23,9 +23,8 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { getSeasonWrappedData, type SeasonWrappedResult } from "@/app/actions/seasonWrapped";
-import type { SWAward, SeasonWrappedData } from "@/lib/seasonWrapped";
+import type { SeasonWrappedData } from "@/lib/seasonWrapped";
 import {
-    AwardBadgeIcon,
     ConfettiBurst,
     DriverAvatar,
     EASE_EXPO,
@@ -34,7 +33,6 @@ import {
     SPRING_SNAP,
     SlideStageBackdrop,
     StartingLightsGantry,
-    TONE_STYLES,
     TelemetryRankChart,
     maskHeadline,
     punchItem,
@@ -44,15 +42,27 @@ import {
 } from "./components/MotionPrimitives";
 import {
     AwardsDeckShowcase,
+    GalaAwardsSlide,
     PersonaPassCard,
     QuizSlideContent,
     ShareCardFinale,
 } from "./components/InteractiveSlides";
+import {
+    ChampionForecastSlide,
+    StandingsRaceSimulationSlide,
+} from "./components/StorySpecialSlides";
 
 /* ───────────────────────── Slide Types ───────────────────────── */
 type TransitionMode = "sweep" | "zoom" | "rise";
 
-type SlideActions = { goNext: () => void; replay: () => void };
+type QuizAnswerMap = Record<string, { optionId: string; correct: boolean }>;
+
+type SlideActions = {
+    goNext: () => void;
+    replay: () => void;
+    quizAnswers: QuizAnswerMap;
+    onQuizAnswer: (quizId: string, optionId: string, correct: boolean) => void;
+};
 
 type SlideDef = {
     key: string;
@@ -88,73 +98,9 @@ function SlideContainer({
     );
 }
 
-function GalaAwardRow({
-    award,
-    members,
-    highlight,
-}: {
-    award: SWAward;
-    members: Map<string, { name: string; avatar: string }>;
-    highlight?: string | null;
-}) {
-    const tone = TONE_STYLES[award.tone];
-    const mine = highlight ? award.winners.includes(highlight) : false;
-
-    return (
-        <motion.div
-            variants={riseItem}
-            className={clsx(
-                "relative overflow-hidden rounded-2xl border p-3.5",
-                tone.bg,
-                mine ? "border-white/65 ring-1 ring-white/35" : tone.border,
-            )}
-        >
-            <div className="flex items-start gap-3">
-                <div
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/12 bg-black/40"
-                    style={{ color: tone.accent }}
-                >
-                    <AwardBadgeIcon awardId={award.id} className="h-5 w-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-2">
-                        <div className={clsx("font-f1-display text-xl font-black uppercase leading-none", tone.text)}>
-                            {award.title}
-                        </div>
-                        {mine && (
-                            <span className="font-f1-mono shrink-0 rounded-full bg-white px-2 py-0.5 text-[9px] font-extrabold uppercase text-black">
-                                Twoje
-                            </span>
-                        )}
-                    </div>
-                    <div className="font-f1-mono mt-1 text-xs font-bold text-white">{award.value}</div>
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        {award.winners.map(id => {
-                            const m = members.get(id);
-                            if (!m) return null;
-                            return (
-                                <span
-                                    key={id}
-                                    className={clsx(
-                                        "inline-flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-2.5 text-[11px] font-bold",
-                                        id === highlight ? "bg-white text-black" : "bg-black/45 text-white",
-                                    )}
-                                >
-                                    <DriverAvatar src={m.avatar} name={m.name} size={18} />
-                                    {m.name}
-                                </span>
-                            );
-                        })}
-                    </div>
-                </div>
-            </div>
-        </motion.div>
-    );
-}
-
 /* ───────────────────────── Slide Builder ───────────────────────── */
 function buildSlides(data: SeasonWrappedData, viewerName: string | null): SlideDef[] {
-    const { group, me, awards, standings, quiz } = data;
+    const { group, me, awards, standings, quizzes, roundMeta } = data;
     const members = new Map(data.members.map(m => [m.id, m]));
     const myAwards = me ? awards.filter(a => me.awardIds.includes(a.id)) : [];
     const champ = group.actualStandings[0];
@@ -436,6 +382,26 @@ function buildSlides(data: SeasonWrappedData, viewerName: string | null): SlideD
                 </SlideContainer>
             ),
         });
+
+        /* 3B. CHAMPION FORECAST BREAKDOWN — Who nailed it & how far off everyone else was */
+        if (group.championPredictions.length > 0) {
+            slides.push({
+                key: "champ-forecast",
+                label: "Typy na mistrza",
+                theme: "crystal",
+                watermark: "TYPY P1",
+                durationMs: null,
+                transitionMode: "rise",
+                render: () => (
+                    <ChampionForecastSlide
+                        champion={champ}
+                        predictions={group.championPredictions}
+                        members={members}
+                        viewerId={data.viewerId}
+                    />
+                ),
+            });
+        }
     }
 
     /* 4. CROWD FAVORITES & SURPRISES — Qualifying Bar Race */
@@ -579,18 +545,34 @@ function buildSlides(data: SeasonWrappedData, viewerName: string | null): SlideD
         },
     });
 
-    /* 5. INTERACTIVE SPOTIFY-STYLE MINI-QUIZ */
-    if (quiz) {
+    /* 5. INTERACTIVE MULTI-SLIDE QUIZ (up to 4 distinct slides) */
+    const quizThemes: BackdropTheme[] = ["quiz", "qualifying", "telemetry", "persona"];
+    quizzes.forEach((q, qIdx) => {
         slides.push({
-            key: "quiz",
-            label: "Quiz",
-            theme: "quiz",
-            watermark: "QUIZ",
+            key: `quiz-${q.id}`,
+            label: `Quiz ${qIdx + 1}/${quizzes.length}`,
+            theme: quizThemes[qIdx % quizThemes.length],
+            watermark: `QUIZ 0${qIdx + 1}`,
             durationMs: null,
-            transitionMode: "rise",
-            render: ({ goNext }) => <QuizSlideContent quiz={quiz} onContinue={goNext} />,
+            transitionMode: qIdx === 0 ? "rise" : "sweep",
+            render: ({ goNext, quizAnswers, onQuizAnswer }) => {
+                const answeredEntries = Object.values(quizAnswers);
+                const scoreSoFar = answeredEntries.filter(a => a.correct).length;
+                return (
+                    <QuizSlideContent
+                        quiz={q}
+                        stepNumber={qIdx + 1}
+                        totalSteps={quizzes.length}
+                        savedPick={quizAnswers[q.id]?.optionId ?? null}
+                        scoreSoFar={scoreSoFar}
+                        answeredCount={answeredEntries.length}
+                        onAnswer={onQuizAnswer}
+                        onContinue={goNext}
+                    />
+                );
+            },
         });
-    }
+    });
 
     /* PERSONAL CHAPTER */
     if (me) {
@@ -1056,7 +1038,7 @@ function buildSlides(data: SeasonWrappedData, viewerName: string | null): SlideD
         }
     }
 
-    /* 12. GROUP GALA — Broadcast Scrollable Awards Board */
+    /* 12. GROUP GALA — Broadcast Awards Ceremony with Descriptions & Top 3 */
     slides.push({
         key: "gala",
         label: "Gala nagród",
@@ -1065,32 +1047,34 @@ function buildSlides(data: SeasonWrappedData, viewerName: string | null): SlideD
         durationMs: null,
         transitionMode: "rise",
         render: () => (
-            <SlideContainer className="justify-start pb-14 pt-16">
-                <motion.h2
-                    variants={riseItem}
-                    className="font-f1-display mb-1 text-[40px] font-black uppercase leading-[0.9] tracking-[-0.02em] text-white"
-                >
-                    Gala nagród <span className="text-purple-400">{data.year}</span>
-                </motion.h2>
-                <motion.p variants={riseItem} className="mb-4 text-xs text-purple-100/70">
-                    Każdy gracz zapisał się w historii sezonu ({awards.length} kategorii)
-                </motion.p>
-                <div
-                    className="summary-scroll -mx-1 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-1 pb-6"
-                    data-scroll
-                >
-                    {awards.map(a => (
-                        <GalaAwardRow
-                            key={a.id}
-                            award={a}
-                            members={members}
-                            highlight={data.viewerId}
-                        />
-                    ))}
-                </div>
-            </SlideContainer>
+            <GalaAwardsSlide
+                year={data.year}
+                awards={awards}
+                members={members}
+                viewerId={data.viewerId}
+            />
         ),
     });
+
+    /* 12B. STANDINGS RACE REPLAY SIMULATION — Right before final podium */
+    if (standings.length >= 2 && roundMeta.length >= 2) {
+        slides.push({
+            key: "standings-race",
+            label: "Wyścig tabeli",
+            theme: "sprint",
+            watermark: "WYŚCIG",
+            durationMs: null,
+            transitionMode: "sweep",
+            render: ({ goNext }) => (
+                <StandingsRaceSimulationSlide
+                    standings={standings}
+                    roundMeta={roundMeta}
+                    viewerId={data.viewerId}
+                    onContinue={goNext}
+                />
+            ),
+        });
+    }
 
     /* 13. FINAL STANDINGS — Staggered 3 -> 2 -> 1 Animated Rising F1 Podium */
     slides.push({
@@ -1286,6 +1270,7 @@ export default function SeasonWrappedContent({
     const [userPaused, setUserPaused] = useState(false);
     const [holdPaused, setHoldPaused] = useState(false);
     const [progress, setProgress] = useState(0); // 0..1 for current slide
+    const [quizAnswers, setQuizAnswers] = useState<QuizAnswerMap>({});
     const progressRef = useRef(0);
     const lastIndexRef = useRef(0);
 
@@ -1339,10 +1324,15 @@ export default function SeasonWrappedContent({
         [total],
     );
 
+    const onQuizAnswer = useCallback((quizId: string, optionId: string, correct: boolean) => {
+        setQuizAnswers(prev => (prev[quizId] ? prev : { ...prev, [quizId]: { optionId, correct } }));
+    }, []);
+
     const replay = useCallback(() => {
         setDir(-1);
         setIndex(0);
         setProgress(0);
+        setQuizAnswers({});
         setUserPaused(false);
     }, []);
 
@@ -1624,7 +1614,7 @@ export default function SeasonWrappedContent({
                             paused={userPaused || holdPaused}
                         />
                         {current.confetti && <ConfettiBurst intense={current.confetti === "intense"} />}
-                        {current.render({ goNext: () => go(1), replay })}
+                        {current.render({ goNext: () => go(1), replay, quizAnswers, onQuizAnswer })}
                     </motion.div>
                 </AnimatePresence>
 

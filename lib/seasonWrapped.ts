@@ -80,6 +80,13 @@ export type SWInput = {
 
 // ───────────────────────── Output types ─────────────────────────
 
+export type SWAwardRankEntry = {
+    userId: string;
+    rank: number;
+    value: string;
+    barPercent: number;
+};
+
 export type SWAward = {
     id: string;
     emoji: string;
@@ -87,6 +94,7 @@ export type SWAward = {
     description: string;
     value: string;
     winners: string[]; // userIds
+    top3?: SWAwardRankEntry[]; // present when a ranked Top 3 makes sense for the category
     tone: "gold" | "red" | "purple" | "blue" | "green" | "amber" | "pink" | "cyan" | "gray";
     personal?: boolean; // fallback award built around a single member
 };
@@ -101,11 +109,25 @@ export type SWStanding = {
     perfects: number;
     rank: number;
     rankHistory: number[]; // rank after each completed round
+    pointsHistory: number[]; // cumulative points after each completed round
+    roundPointsHistory: number[]; // points earned in each completed round
 };
 
 export type SWRoundPoint = { round: number; label: string; points: number; cumulative: number; rank: number };
 
+export type SWChampPredictionRow = {
+    userId: string;
+    predictedDriver: string;
+    predictedDriverColor: string | null;
+    actualFinishOfPick: number | null;
+    champPredictedAt: number | null;
+    offBy: number | null;
+    correct: boolean;
+};
+
 export type SWQuiz = {
+    id: string;
+    tag: string;
     question: string;
     subtitle: string;
     options: { id: string; label: string; meta?: string }[];
@@ -180,6 +202,7 @@ export type SWGroup = {
     hardestRace: { label: string; avg: number } | null;
     easiestRace: { label: string; avg: number } | null;
     championPickedBy: number; // how many members predicted the actual champion
+    championPredictions: SWChampPredictionRow[];
 };
 
 export type SeasonWrappedData = {
@@ -188,10 +211,12 @@ export type SeasonWrappedData = {
     members: SWMember[];
     standings: SWStanding[];
     roundLabels: string[];
+    roundMeta: { round: number; label: string }[];
     group: SWGroup;
     awards: SWAward[];
     me: SWPersonal | null;
     quiz: SWQuiz | null;
+    quizzes: SWQuiz[];
 };
 
 // ───────────────────────── Helpers ─────────────────────────
@@ -519,6 +544,7 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
         min?: number; // minimum best value for the award to make sense (dir max)
         minPlayers?: number;
         value: (v: number, m: Metrics) => string;
+        rankValue?: (v: number, m: Metrics) => string;
         description: (v: number, m: Metrics) => string;
     };
 
@@ -527,147 +553,206 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
             id: "champion", emoji: "🏆", title: "Mistrz Typera", tone: "gold", dir: "max", min: 1,
             metric: m => m.total,
             value: v => pkt(v),
-            description: () => "Najwięcej punktów w całym sezonie. Korona należy się bez dyskusji.",
+            description: () => "Najwyższa suma punktów zdobytych we wszystkich wyścigach, sprintach i typach dodatkowych w całym sezonie.",
         },
         {
             id: "sniper", emoji: "🎯", title: "Snajper", tone: "red", dir: "max", min: 1,
             metric: m => m.perfects,
             value: v => `${v} ${pl(v, "trafienie", "trafienia", "trafień")}`,
-            description: () => "Najwięcej idealnie trafionych pozycji. Celownik skalibrowany co do metra.",
+            rankValue: v => `${v} ideal.`,
+            description: () => "Najwięcej kierowców wytypowanych na dokładnej pozycji końcowej. Celownik skalibrowany co do metra.",
         },
         {
             id: "record", emoji: "🔥", title: "Rekord rundy", tone: "amber", dir: "max", min: 1,
             metric: m => m.maxRace?.points ?? null,
             value: (v, m) => `${pkt(v)} · ${labelOf(m.maxRace!.round)}`,
-            description: () => "Najlepszy pojedynczy wynik w Grand Prix w całym sezonie.",
+            description: () => "Najlepszy pojedynczy wynik zdobyty podczas jednego weekendu Grand Prix w całym sezonie.",
         },
         {
             id: "round_king", emoji: "🥇", title: "Król rund", tone: "gold", dir: "max", min: 1,
             metric: m => m.roundWins,
             value: v => `${v} ${pl(v, "wygrana runda", "wygrane rundy", "wygranych rund")}`,
-            description: () => "Najwięcej weekendów zakończonych z najlepszym wynikiem w grupie.",
+            rankValue: v => `${v}× wygrana`,
+            description: () => "Najwięcej weekendów Grand Prix zakończonych z najwyższą liczbą punktów w całej grupie.",
         },
         {
             id: "leader", emoji: "👑", title: "Lider klasyfikacji", tone: "purple", dir: "max", min: 1,
             metric: m => m.leaderRounds,
             value: v => `${v} ${pl(v, "runda", "rundy", "rund")} na P1`,
-            description: () => "Najwięcej rund na fotelu lidera klasyfikacji generalnej.",
+            rankValue: v => `${v} ${pl(v, "runda", "rundy", "rund")}`,
+            description: () => "Najdłuższy czas spędzony na 1. miejscu klasyfikacji generalnej na przestrzeni sezonu.",
         },
         {
             id: "oracle", emoji: "🔮", title: "Wyrocznia P1", tone: "purple", dir: "max", min: 1,
             metric: m => m.bonusP1Count,
             value: v => `${v}× trafiony zwycięzca`,
-            description: () => "Najwięcej poprawnie wskazanych zwycięzców wyścigów.",
+            rankValue: v => `${v}× P1`,
+            description: () => "Najwięcej poprawnie przewidzianych zwycięzców wyścigów Grand Prix.",
         },
         {
             id: "podium", emoji: "🍾", title: "Podium perfekcjonista", tone: "gold", dir: "max", min: 1,
             metric: m => m.podiumCount,
             value: v => `${v}× idealne podium`,
-            description: () => "Całe podium trafione co do pozycji. Szampan się należy.",
+            rankValue: v => `${v}× podium`,
+            description: () => "Najwięcej razy wytypowane bezbłędne całe podium (P1, P2 i P3 we właściwej kolejności).",
         },
         {
             id: "extras", emoji: "🎲", title: "Mistrz dodatków", tone: "pink", dir: "max", min: 1,
             metric: m => m.extrasTotal,
             value: v => `${pkt(v)} z typów dodatkowych`,
-            description: () => "Kierowca dnia, DNF-y, najszybsze okrążenie, kolizje — nikt nie zgarnął z nich więcej.",
+            rankValue: v => pkt(v),
+            description: () => "Najwyższy dorobek z typów bonusowych: Kierowca Dnia, najszybsze okrążenie, DNF-y i kolizje.",
         },
         {
             id: "ruler", emoji: "📏", title: "Linijka", tone: "cyan", dir: "min",
             metric: m => (m.deviations.length ? round1(mean(m.deviations)) : null),
             value: v => `śr. ${v} poz. odchylenia`,
-            description: () => "Najmniejsze średnie odchylenie typów od rzeczywistości. Precyzja szwajcarskiego zegarka.",
+            rankValue: v => `±${v} poz.`,
+            description: () => "Najmniejszy średni błąd między typowaną a faktyczną pozycją kierowców na mecie.",
         },
         {
             id: "chaos", emoji: "🌪️", title: "Generator chaosu", tone: "gray", dir: "max",
             metric: m => (m.deviations.length ? round1(mean(m.deviations)) : null),
             value: v => `śr. ${v} poz. odchylenia`,
-            description: () => "Największe średnie odchylenie typów. Typy z serca, nie z tabelki.",
+            rankValue: v => `±${v} poz.`,
+            description: () => "Największe średnie odchylenie od wyników na torze — typy grane sercem i na sensacje.",
         },
         {
             id: "steady", emoji: "🧊", title: "Oaza spokoju", tone: "blue", dir: "min", minPlayers: 3,
             metric: m => (m.raceScores.length >= 3 ? round1(m.std) : null),
             value: v => `±${v} pkt między rundami`,
-            description: () => "Najbardziej równe wyniki w sezonie. Żadnych wzlotów, żadnych upadków.",
+            rankValue: v => `±${v} pkt`,
+            description: () => "Najmniejsze wahania punktowe z wyścigu na wyścig — równa, przewidywalna forma przez cały rok.",
         },
         {
             id: "rollercoaster", emoji: "🎢", title: "Rollercoaster", tone: "pink", dir: "max", minPlayers: 3,
             metric: m => (m.raceScores.length >= 3 ? round1(m.std) : null),
             value: v => `±${v} pkt między rundami`,
-            description: () => "Największe wahania formy. Raz bohater, raz… no cóż.",
+            rankValue: v => `±${v} pkt`,
+            description: () => "Największy rozrzut wyników między kolejnymi rundami — od spektakularnych wygranych po bolesne wpadki.",
         },
         {
             id: "cold_shower", emoji: "🥶", title: "Zimny prysznic", tone: "blue", dir: "min",
             metric: m => m.minRace?.points ?? null,
             value: (v, m) => `${pkt(v)} · ${labelOf(m.minRace!.round)}`,
-            description: () => "Najsłabszy pojedynczy weekend sezonu. Każdemu się zdarza — tu zdarzyło się najmocniej.",
+            description: () => "Najniższy wynik zdobyty w pojedynczym Grand Prix. Każdemu się zdarza — tu zabolało najbardziej.",
         },
         {
             id: "lantern", emoji: "🏮", title: "Czerwona latarnia", tone: "red", dir: "max", min: 1,
             metric: m => m.lastPlaces,
             value: v => `${v}× ostatni w rundzie`,
-            description: () => "Najwięcej rund zamkniętych na ostatnim miejscu. Ktoś musi pilnować tyłów.",
+            rankValue: v => `${v}× ostatni`,
+            description: () => "Najwięcej weekendów zakończonych na samym dole tabeli danej rundy. Ktoś musi pilnować tyłów.",
         },
         {
             id: "sprinter", emoji: "⚡", title: "Sprinter", tone: "amber", dir: "max", min: 1,
             metric: m => m.sprintTotal,
             value: v => `${pkt(v)} ze sprintów`,
-            description: () => "Najwięcej punktów zebranych w sprintach.",
+            rankValue: v => pkt(v),
+            description: () => "Najwięcej punktów wywalczonych w sobotnich wyścigach sprinterskich.",
         },
         {
             id: "strong_start", emoji: "🚀", title: "Rakieta ze startu", tone: "green", dir: "max", min: 1,
             metric: m => m.firstN,
             value: v => `${pkt(v)} w ${windowSize} pierwszych rundach`,
-            description: () => "Najlepszy początek sezonu. Start ze świateł jak z procy.",
+            rankValue: v => pkt(v),
+            description: () => `Najlepsze otwarcie sezonu — najwyższa suma punktów w pierwszych ${windowSize} rundach.`,
         },
         {
             id: "strong_finish", emoji: "🏁", title: "Mocny finisz", tone: "green", dir: "max", min: 1,
             metric: m => m.lastN,
             value: v => `${pkt(v)} w ${windowSize} ostatnich rundach`,
-            description: () => "Najlepsza końcówka sezonu. Forma szykowana na sam koniec.",
+            rankValue: v => pkt(v),
+            description: () => `Najmocniejsza końcówka roku — najwięcej punktów zebranych w ostatnich ${windowSize} rundach.`,
         },
         {
             id: "climber", emoji: "📈", title: "Wspinacz", tone: "green", dir: "max", min: 1,
             metric: m => m.climb,
             value: v => `+${v} ${pl(v, "pozycja", "pozycje", "pozycji")} w 2. połowie`,
-            description: () => "Najwięcej miejsc odrobionych w klasyfikacji od półmetka sezonu.",
+            rankValue: v => `+${v} poz.`,
+            description: () => "Największy awans w tabeli generalnej od półmetka sezonu aż do flagi w szachownicę.",
         },
         {
             id: "faller", emoji: "🪂", title: "Spadochroniarz", tone: "gray", dir: "max", min: 1,
             metric: m => -m.climb,
             value: v => `−${v} ${pl(v, "pozycja", "pozycje", "pozycji")} w 2. połowie`,
-            description: () => "Najwięcej miejsc straconych od półmetka. Lądowanie było… miękkie?",
+            rankValue: v => `−${v} poz.`,
+            description: () => "Najwięcej pozycji utraconych w klasyfikacji generalnej w drugiej połowie sezonu.",
         },
         {
             id: "prophet", emoji: "🧙", title: "Prorok sezonu", tone: "purple", dir: "max", min: 1,
             metric: m => (m.hasSeasonPrediction ? m.seasonPredScore : null),
             value: (v, m) => `${m.seasonExact} ${pl(m.seasonExact, "idealna pozycja", "idealne pozycje", "idealnych pozycji")} w klasyfikacji`,
-            description: () => "Przedsezonowa kolejność kierowców najbliższa końcowej tabeli mistrzostw.",
+            rankValue: (v, m) => `${v} pkt (${m.seasonExact} ideal.)`,
+            description: () => "Przedsezonowa kolejność kierowców najbliższa końcowej tabeli Mistrzostw Świata F1.",
         },
         {
             id: "hipster", emoji: "🦄", title: "Hipster", tone: "pink", dir: "max",
             metric: m => (m.contrarian > 0 ? round1(m.contrarian) : null),
             value: v => `śr. ${v} poz. od typów grupy`,
-            description: () => "Typy najbardziej pod prąd. Mainstream? Nie, dziękuję.",
+            rankValue: v => `±${v} poz.`,
+            description: () => "Typy najbardziej odmienne od reszty grupy. Odwaga pójścia pod prąd zamiast kopiowania faworytów.",
         },
         {
             id: "herd", emoji: "🐑", title: "Głos ludu", tone: "cyan", dir: "min",
             metric: m => (m.contrarian > 0 ? round1(m.contrarian) : null),
             value: v => `śr. ${v} poz. od typów grupy`,
-            description: () => "Typy najbliżej średniej grupy. Konsensus w czystej postaci.",
+            rankValue: v => `±${v} poz.`,
+            description: () => "Typy najbliższe średniej całej grupy — idealne wyczucie padokowego konsensusu.",
         },
         {
             id: "autopilot", emoji: "😴", title: "Autopilot", tone: "gray", dir: "max", min: 1,
             metric: m => m.fallbackCount,
             value: v => `${v} ${pl(v, "runda", "rundy", "rund")} na typach sezonowych`,
-            description: () => "Najwięcej rund bez własnych typów — w zastępstwie pracowała przedsezonowa kolejność.",
+            rankValue: v => `${v} ${pl(v, "runda", "rundy", "rund")}`,
+            description: () => "Najwięcej weekendów bez wysłanych własnych typów — punkty zbierała przedsezonowa kolejność.",
         },
         {
             id: "loyal", emoji: "❤️", title: "Serce nie sługa", tone: "red", dir: "max", min: 0.5,
             metric: m => (m.favOptimism != null ? round1(m.favOptimism) : null),
             value: (v, m) => `${dName(userById.get(m.id)?.favoriteDriverId)} średnio ${v} poz. za wysoko`,
-            description: () => "Ulubiony kierowca najbardziej przeceniany w typach. Miłość jest ślepa.",
+            rankValue: (v, m) => `${lastName(dName(userById.get(m.id)?.favoriteDriverId))} +${v}`,
+            description: () => "Największy optymizm wobec ulubionego kierowcy — stawiany regularnie wyżej, niż kończył na mecie.",
         },
     ];
+
+    const buildTop3 = <T extends { id: string; v: number }>(
+        entries: T[],
+        dir: "max" | "min",
+        format: (entry: T) => string,
+        minPositive?: number,
+    ): SWAwardRankEntry[] | undefined => {
+        const filtered =
+            dir === "max" && minPositive != null ? entries.filter(e => e.v >= minPositive) : entries;
+        if (filtered.length < 2) return undefined;
+
+        const sorted = [...filtered].sort((a, b) => (dir === "max" ? b.v - a.v : a.v - b.v));
+        const best = sorted[0].v;
+        const worst = sorted[sorted.length - 1].v;
+
+        const ranked: SWAwardRankEntry[] = [];
+        for (let i = 0; i < sorted.length && ranked.length < 3; i++) {
+            const e = sorted[i];
+            const rank = i > 0 && e.v === sorted[i - 1].v ? ranked[i - 1].rank : i + 1;
+            let barPercent = 100;
+            if (dir === "max") {
+                barPercent = best > 0 ? Math.max(20, Math.round((e.v / best) * 100)) : 100;
+            } else if (best === worst) {
+                barPercent = 100;
+            } else {
+                // For "min" awards (e.g. lowest error / lowest GP score), #1 gets 100%, others scale down smoothly
+                const span = Math.max(0.001, worst - best);
+                barPercent = Math.max(28, Math.round(100 - ((e.v - best) / span) * 65));
+            }
+            ranked.push({
+                userId: e.id,
+                rank,
+                value: format(e),
+                barPercent,
+            });
+        }
+        return ranked.length >= 2 ? ranked : undefined;
+    };
 
     // Ensure "loyal" only counts real favourites (users with a favourite driver)
     const giveAward = (a: SWAward) => {
@@ -685,6 +770,15 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
         if (winners.length > maxWinners) continue;
         // Skip awards where everybody has the same value (no differentiation)
         if (winners.length === vals.length) continue;
+
+        const fmtRank = def.rankValue ?? def.value;
+        const top3 = buildTop3(
+            vals.map(x => ({ id: x.m.id, v: x.v, m: x.m })),
+            def.dir,
+            e => fmtRank(e.v, e.m),
+            def.min != null ? (def.min > 0 ? Math.min(def.min, 0.1) : undefined) : undefined,
+        );
+
         giveAward({
             id: def.id,
             emoji: def.emoji,
@@ -693,10 +787,11 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
             value: def.value(best, winners[0].m),
             description: def.description(best, winners[0].m),
             winners: winners.map(w => w.m.id),
+            top3,
         });
     }
 
-    // Champion predicted correctly (can be shared)
+    // Champion predicted correctly (can be shared) — binary achievement, no Top 3
     const champPickers = all.filter(m => m.championCorrect);
     if (actualChampion && champPickers.length > 0 && champPickers.length <= Math.max(1, Math.ceil(n / 2))) {
         giveAward({
@@ -705,7 +800,7 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
             title: "Widział to w marcu",
             tone: "gold",
             value: `${lastName(dName(actualChampion))} na mistrza`,
-            description: "Mistrz świata trafnie wskazany jeszcze przed pierwszym wyścigiem.",
+            description: "Mistrz Świata F1 trafnie wskazany jeszcze przed pierwszym wyścigiem sezonu.",
             winners: champPickers.map(m => m.id),
         });
     }
@@ -737,6 +832,7 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
                     value: `${pkt(pts[0].v)} z typów na ${lastName(dName(d))}`,
                     description: `Nikt nie rozgryzł ${dName(d)} tak dobrze. Najwięcej punktów zdobytych na tym kierowcy w całej grupie.`,
                     winners: [uid],
+                    top3: buildTop3(pts, "max", e => pkt(e.v), 1),
                 },
             });
         }
@@ -762,6 +858,7 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
                     value: `${picks[0].v}× typowany na zwycięzcę`,
                     description: `Najwięcej głosów na ${dName(d)} jako zwycięzcę wyścigu w całej grupie.`,
                     winners: [uid],
+                    top3: buildTop3(picks, "max", e => `${e.v}× na P1`, 1),
                 },
             });
         }
@@ -818,6 +915,8 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
                 perfects: m.perfects,
                 rank: finalRanks.get(m)!,
                 rankHistory: m.rankHistory,
+                pointsHistory: cumHistory.get(m.id) ?? [],
+                roundPointsHistory: roundOrder.map(round => roundPointsByUser.get(m.id)?.get(round) ?? 0),
             };
         })
         .sort((a, b) => a.rank - b.rank || b.perfects - a.perfects || a.name.localeCompare(b.name));
@@ -862,6 +961,44 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
     const hardest = raceAvgs.length ? raceAvgs.reduce((a, b) => (b.avg < a.avg ? b : a)) : null;
     const easiest = raceAvgs.length ? raceAvgs.reduce((a, b) => (b.avg > a.avg ? b : a)) : null;
 
+    // Pre-season champion predictions breakdown for every participant
+    const championPredictions: SWChampPredictionRow[] = [];
+    if (actualChampion) {
+        for (const u of memberUsers) {
+            const sv = (svByUser.get(u.id) ?? []).sort((a, b) => a.position - b.position);
+            if (!sv.length) continue;
+            const pickSlug = sv[0].driverId;
+            const correct = pickSlug === actualChampion;
+            const champIdx = sv.findIndex(v => v.driverId === actualChampion);
+            const champPredictedAt = champIdx === -1 ? null : champIdx + 1;
+            const pickActualIdx = actualOrder.indexOf(pickSlug);
+            const actualFinishOfPick = pickActualIdx === -1 ? null : pickActualIdx + 1;
+            const offBy = correct
+                ? 0
+                : champPredictedAt != null
+                  ? champPredictedAt - 1
+                  : actualFinishOfPick != null
+                    ? actualFinishOfPick - 1
+                    : null;
+            championPredictions.push({
+                userId: u.id,
+                predictedDriver: dName(pickSlug),
+                predictedDriverColor: dColor(pickSlug),
+                actualFinishOfPick,
+                champPredictedAt,
+                offBy,
+                correct,
+            });
+        }
+        championPredictions.sort((a, b) => {
+            if (a.correct !== b.correct) return a.correct ? -1 : 1;
+            const oa = a.offBy ?? 999;
+            const ob = b.offBy ?? 999;
+            if (oa !== ob) return oa - ob;
+            return (userById.get(a.userId)?.name ?? "").localeCompare(userById.get(b.userId)?.name ?? "");
+        });
+    }
+
     const gpScores = memberScores.filter(s => !s.isSprint);
     const group: SWGroup = {
         roundsCount: completedRaces.filter(r => r.completed).length,
@@ -887,6 +1024,7 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
         hardestRace: hardest ? { label: labelOf(hardest.round), avg: round1(hardest.avg) } : null,
         easiestRace: easiest ? { label: labelOf(easiest.round), avg: round1(easiest.avg) } : null,
         championPickedBy: champPickers.length,
+        championPredictions,
     };
 
     // ───────────────────────── Personal ─────────────────────────
@@ -1028,8 +1166,17 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
         };
     }
 
-    // ───────────────────────── Interactive Quiz ─────────────────────────
-    let quiz: SWQuiz | null = null;
+    // ───────────────────────── Interactive Multi-Slide Quiz (up to 4 questions) ─────────────────────────
+    const quizzes: SWQuiz[] = [];
+    const baseSeed = (input.viewerId ?? "group").split("").reduce((s, c) => s + c.charCodeAt(0), 0);
+    const shuffleDeterministic = <T,>(items: T[], salt: number, keyOf: (t: T) => string): T[] =>
+        [...items].sort((a, b) => {
+            const ha = keyOf(a).split("").reduce((s, c) => s + c.charCodeAt(0) * 13, baseSeed + salt) % 97;
+            const hb = keyOf(b).split("").reduce((s, c) => s + c.charCodeAt(0) * 13, baseSeed + salt) % 97;
+            return ha - hb;
+        });
+
+    // Q1: Personal best GP (or group easiest GP fallback)
     if (vm && vm.maxRace && vm.raceScores.length >= 3) {
         const sortedRaces = [...vm.raceScores].sort((a, b) => b.points - a.points);
         const bestRace = sortedRaces[0];
@@ -1039,37 +1186,178 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
             (r, idx, arr) => arr.findIndex(o => o.round === r.round) === idx,
         );
         if (uniqueChoices.length === 3 && bestRace.points > midRace.points) {
-            // Deterministic order based on user id hash so it doesn't always put answer first
-            const seed = vm.id.split("").reduce((s, c) => s + c.charCodeAt(0), 0);
-            const ordered = [...uniqueChoices].sort((a, b) => ((a.round * 31 + seed) % 17) - ((b.round * 31 + seed) % 17));
-            quiz = {
+            const ordered = shuffleDeterministic(uniqueChoices, 11, r => String(r.round));
+            quizzes.push({
+                id: "best-gp",
+                tag: "Twój szczyt",
                 question: "Które Grand Prix dało Ci najwięcej punktów?",
-                subtitle: "Sprawdź swoją pamięć zanim odsłonimy pełną telemetrię",
+                subtitle: "Sprawdź pamięć zanim odsłonimy pełną telemetrię",
                 options: ordered.map(r => ({
                     id: String(r.round),
                     label: labelOf(r.round),
                     meta: `Runda ${r.round}`,
                 })),
                 correctId: String(bestRace.round),
-                reveal: `${labelOf(bestRace.round)} — zdobyłeś wtedy aż ${bestRace.points} pkt!`,
-            };
+                reveal: `${labelOf(bestRace.round)} — zgarnąłeś wtedy aż ${bestRace.points} pkt!`,
+            });
+        }
+    } else if (raceAvgs.length >= 3) {
+        const sortedAvgs = [...raceAvgs].sort((a, b) => b.avg - a.avg);
+        const picks = [sortedAvgs[0], sortedAvgs[Math.floor(sortedAvgs.length / 2)], sortedAvgs[sortedAvgs.length - 1]];
+        if (picks[0].avg > picks[1].avg) {
+            const ordered = shuffleDeterministic(picks, 13, r => String(r.round));
+            quizzes.push({
+                id: "easiest-gp",
+                tag: "Punktobranie",
+                question: "W którym Grand Prix grupa zdobyła średnio najwięcej punktów?",
+                subtitle: "Najbardziej przewidywalny weekend sezonu",
+                options: ordered.map(r => ({
+                    id: String(r.round),
+                    label: labelOf(r.round),
+                    meta: `Runda ${r.round}`,
+                })),
+                correctId: String(picks[0].round),
+                reveal: `${labelOf(picks[0].round)} — średnia grupy wyniosła aż ${round1(picks[0].avg)} pkt.`,
+            });
         }
     }
-    if (!quiz && topP1Picks.length >= 3) {
+
+    // Q2: Hardest GP of the season for the whole group
+    if (raceAvgs.length >= 3) {
+        const sortedAvgs = [...raceAvgs].sort((a, b) => a.avg - b.avg);
+        const hard = sortedAvgs[0];
+        const mid = sortedAvgs[Math.floor(sortedAvgs.length / 2)];
+        const easy = sortedAvgs[sortedAvgs.length - 1];
+        const picks = [hard, mid, easy].filter((r, i, a) => a.findIndex(o => o.round === r.round) === i);
+        if (picks.length === 3 && hard.avg < mid.avg) {
+            const ordered = shuffleDeterministic(picks, 23, r => String(r.round));
+            quizzes.push({
+                id: "hardest-gp",
+                tag: "Chaos na torze",
+                question: "Które Grand Prix okazało się najtrudniejsze dla całej grupy?",
+                subtitle: "Weekend, który wywrócił niemal wszystkie kupony",
+                options: ordered.map(r => ({
+                    id: String(r.round),
+                    label: labelOf(r.round),
+                    meta: `Runda ${r.round}`,
+                })),
+                correctId: String(hard.round),
+                reveal: `${labelOf(hard.round)} — grupa zdobyła tam średnio zaledwie ${round1(hard.avg)} pkt.`,
+            });
+        }
+    }
+
+    // Q3: Personal top points driver (or most underrated driver for group)
+    if (vm && vm.driverPoints.size >= 3) {
+        const sortedDrivers = [...vm.driverPoints.entries()].sort((a, b) => b[1] - a[1]);
+        const bestD = sortedDrivers[0];
+        const midD = sortedDrivers[Math.min(3, Math.floor(sortedDrivers.length / 2))];
+        const lowD = sortedDrivers[sortedDrivers.length - 1];
+        const choices = [bestD, midD, lowD].filter((x, i, a) => a.findIndex(o => o[0] === x[0]) === i);
+        if (choices.length === 3 && bestD[1] > midD[1]) {
+            const ordered = shuffleDeterministic(choices, 37, x => x[0]);
+            quizzes.push({
+                id: "best-driver",
+                tag: "Twój wspólnik",
+                question: "Który kierowca przyniósł Ci najwięcej punktów w całym sezonie?",
+                subtitle: "Twój najpewniejszy punkt na karcie typowań",
+                options: ordered.map(([slug]) => ({
+                    id: slug,
+                    label: dName(slug),
+                    meta: driverMap.get(slug)?.teamName ?? "Kierowca F1",
+                })),
+                correctId: bestD[0],
+                reveal: `${dName(bestD[0])} — typowanie na niego dało Ci łącznie ${bestD[1]} pkt!`,
+            });
+        }
+    } else if (diffs.length >= 3 && underrated && underrated.diff > 0) {
+        const sortedDiffs = [...diffs].sort((a, b) => b.diff - a.diff);
+        const picks = [sortedDiffs[0], sortedDiffs[Math.floor(sortedDiffs.length / 2)], sortedDiffs[sortedDiffs.length - 1]];
+        const ordered = shuffleDeterministic(picks, 41, x => x.d);
+        quizzes.push({
+            id: "underrated-driver",
+            tag: "Czarny koń",
+            question: "Którego kierowcę cała grupa najbardziej nie doceniała?",
+            subtitle: "Kończył wyścigi znacznie wyżej, niż obstawialiśmy",
+            options: ordered.map(x => ({
+                id: x.d,
+                label: dName(x.d),
+                meta: driverMap.get(x.d)?.teamName ?? "Kierowca F1",
+            })),
+            correctId: picks[0].d,
+            reveal: `${dName(picks[0].d)} finiszował średnio o ${picks[0].diff} poz. wyżej niż typowała grupa!`,
+        });
+    }
+
+    // Q4: Crowd P1 favourite
+    if (topP1Picks.length >= 3 && topP1Picks[0].count > topP1Picks[1].count) {
         const winner = topP1Picks[0];
-        const ordered = [topP1Picks[1], topP1Picks[0], topP1Picks[2]];
-        quiz = {
-            question: "Na kogo cała grupa stawiała najczęściej jako zwycięzcę?",
-            subtitle: "Szybki test intuicji przed dalszą częścią podsumowania",
+        const ordered = shuffleDeterministic(topP1Picks.slice(0, 3), 53, p => p.driver);
+        quizzes.push({
+            id: "crowd-p1",
+            tag: "Faworyt tłumu",
+            question: "Na kogo nasza grupa stawiała najczęściej jako zwycięzcę P1?",
+            subtitle: "Najpopularniejszy kandydat do najwyższego stopnia podium",
             options: ordered.map(p => ({
                 id: p.driver,
                 label: p.driver,
-                meta: "Faworyt P1",
+                meta: "Typ na P1",
             })),
             correctId: winner.driver,
             reveal: `${winner.driver} zebrał ${winner.count} typów na P1 (${winner.percent}% wszystkich głosów grupy).`,
-        };
+        });
     }
+
+    // Backup Q5a: Personal nemesis driver (if fewer than 4 quizzes)
+    if (quizzes.length < 4 && vm) {
+        const errList = [...vm.driverErr.entries()]
+            .filter(([, e]) => e.n >= 2)
+            .map(([d, e]) => ({ d, avg: round1(e.sum / e.n) }))
+            .sort((a, b) => b.avg - a.avg);
+        if (errList.length >= 3 && errList[0].avg > errList[1].avg) {
+            const picks = [errList[0], errList[Math.floor(errList.length / 2)], errList[errList.length - 1]];
+            const ordered = shuffleDeterministic(picks, 67, x => x.d);
+            quizzes.push({
+                id: "nemesis-driver",
+                tag: "Twój nemezis",
+                question: "Który kierowca najczęściej psuł Twoje typy?",
+                subtitle: "Największe średnie odchylenie między typem a metą",
+                options: ordered.map(x => ({
+                    id: x.d,
+                    label: dName(x.d),
+                    meta: driverMap.get(x.d)?.teamName ?? "Kierowca F1",
+                })),
+                correctId: picks[0].d,
+                reveal: `${dName(picks[0].d)} mylił Cię średnio aż o ${picks[0].avg} pozycji!`,
+            });
+        }
+    }
+
+    // Backup Q5b: Group sniper (who had the most perfect predictions)
+    if (quizzes.length < 4 && all.length >= 3) {
+        const byPerfect = [...all].sort((a, b) => b.perfects - a.perfects);
+        if (byPerfect[0].perfects > byPerfect[1].perfects) {
+            const picks = [byPerfect[0], byPerfect[1], byPerfect[byPerfect.length - 1]];
+            const ordered = shuffleDeterministic(picks, 79, m => m.id);
+            const winName = userById.get(byPerfect[0].id)?.name ?? "";
+            quizzes.push({
+                id: "group-sniper",
+                tag: "Celne oko",
+                question: "Kto z grupy zaliczył najwięcej idealnych trafień pozycji?",
+                subtitle: "Trafienie kierowcy na dokładnym miejscu na mecie",
+                options: ordered.map(m => ({
+                    id: m.id,
+                    label: userById.get(m.id)?.name ?? m.id,
+                    meta: "Gracz w grupie",
+                })),
+                correctId: byPerfect[0].id,
+                reveal: `${winName} trafił idealną pozycję aż ${byPerfect[0].perfects} razy!`,
+            });
+        }
+    }
+
+    const finalQuizzes = quizzes.slice(0, 4);
+    const roundMeta = roundOrder.map(r => ({ round: r, label: labelOf(r) }));
 
     return {
         year: input.year,
@@ -1077,10 +1365,12 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
         members: memberUsers.map(u => ({ id: u.id, name: u.name, avatar: u.avatar })),
         standings,
         roundLabels,
+        roundMeta,
         group,
         awards,
         me,
-        quiz,
+        quiz: finalQuizzes[0] ?? null,
+        quizzes: finalQuizzes,
     };
 }
 

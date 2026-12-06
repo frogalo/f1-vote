@@ -35,27 +35,47 @@ import {
     slideStagger,
 } from "./MotionPrimitives";
 
-/* ───────────────────────── 1. Interactive Quiz Slide ───────────────────────── */
+/* ───────────────────────── 1. Interactive Multi-Slide Quiz ───────────────────────── */
 export function QuizSlideContent({
     quiz,
-    onAnswered,
+    stepNumber = 1,
+    totalSteps = 1,
+    savedPick,
+    scoreSoFar = 0,
+    answeredCount = 0,
+    onAnswer,
     onContinue,
 }: {
     quiz: SWQuiz;
-    onAnswered?: () => void;
+    stepNumber?: number;
+    totalSteps?: number;
+    savedPick?: string | null;
+    scoreSoFar?: number;
+    answeredCount?: number;
+    onAnswer?: (quizId: string, optionId: string, correct: boolean) => void;
     onContinue: () => void;
 }) {
-    const [picked, setPicked] = useState<string | null>(null);
+    const [localPick, setLocalPick] = useState<string | null>(savedPick ?? null);
+    const picked = savedPick ?? localPick;
     const isCorrect = picked === quiz.correctId;
     const answered = picked !== null;
+    const isLastQuiz = stepNumber === totalSteps;
 
     const choose = (id: string) => {
         if (answered) return;
-        setPicked(id);
-        onAnswered?.();
+        setLocalPick(id);
+        onAnswer?.(quiz.id, id, id === quiz.correctId);
     };
 
     const letters = ["A", "B", "C", "D"];
+    const finalVerdict =
+        scoreSoFar === totalSteps
+            ? "Komplet punktów! Znasz ten sezon lepiej niż szefowie zespołów."
+            : scoreSoFar >= Math.ceil(totalSteps * 0.7)
+              ? "Świetna pamięć padokowa — podium w quizie!"
+              : scoreSoFar >= 1
+                ? "Solidne tempo w środku stawki."
+                : "Czas rzucić okiem na pełną telemetrię poniżej!";
 
     return (
         <motion.div
@@ -67,26 +87,30 @@ export function QuizSlideContent({
         >
             {answered && isCorrect && <ConfettiBurst />}
 
-            <motion.div
-                variants={riseItem}
-                className="font-f1-mono mb-3 inline-flex w-fit items-center gap-2 rounded-full border border-lime-400/35 bg-lime-400/12 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-lime-300"
-            >
-                <Sparkles className="h-3.5 w-3.5" />
-                Quiz z padoku
+            <motion.div variants={riseItem} className="mb-3 flex items-center justify-between gap-2">
+                <span className="font-f1-mono inline-flex items-center gap-1.5 rounded-full border border-lime-400/35 bg-lime-400/12 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-lime-300">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Quiz {stepNumber}/{totalSteps} · {quiz.tag}
+                </span>
+                {answeredCount > 0 && (
+                    <span className="font-f1-mono rounded-full border border-white/15 bg-black/45 px-2.5 py-1 text-[10px] font-extrabold text-white tabular-nums">
+                        Wynik: {scoreSoFar}/{answeredCount}
+                    </span>
+                )}
             </motion.div>
 
             <motion.h2
                 variants={riseItem}
-                className="font-f1-display text-[42px] font-black uppercase leading-[0.94] tracking-[-0.02em] text-white"
+                className="font-f1-display text-[38px] font-black uppercase leading-[0.94] tracking-[-0.02em] text-white sm:text-[42px]"
             >
                 {quiz.question}
             </motion.h2>
 
-            <motion.p variants={riseItem} className="mt-2.5 text-sm text-purple-100/75">
+            <motion.p variants={riseItem} className="mt-2 text-sm text-purple-100/75">
                 {quiz.subtitle}
             </motion.p>
 
-            <div className="mt-6 space-y-2.5">
+            <div className="mt-5 space-y-2.5">
                 {quiz.options.map((opt, idx) => {
                     const isThisCorrect = opt.id === quiz.correctId;
                     const isThisPicked = picked === opt.id;
@@ -112,7 +136,7 @@ export function QuizSlideContent({
                             }
                             transition={{ duration: 0.4 }}
                             className={clsx(
-                                "group relative flex w-full items-center gap-3.5 overflow-hidden rounded-2xl border px-4 py-3.5 text-left transition-colors",
+                                "group relative flex w-full items-center gap-3.5 overflow-hidden rounded-2xl border px-4 py-3 text-left transition-colors",
                                 !answered &&
                                     "border-white/15 bg-white/[0.06] hover:border-lime-300/60 hover:bg-white/[0.11] active:scale-[0.985]",
                                 showRight && "border-emerald-400 bg-emerald-500/22",
@@ -158,7 +182,7 @@ export function QuizSlideContent({
                         exit={{ opacity: 0 }}
                         transition={{ duration: 0.4, ease: EASE_EXPO }}
                         className={clsx(
-                            "mt-5 rounded-2xl border p-4",
+                            "mt-4 rounded-2xl border p-4",
                             isCorrect
                                 ? "border-emerald-400/40 bg-emerald-500/15"
                                 : "border-purple-300/30 bg-white/[0.07]",
@@ -173,6 +197,14 @@ export function QuizSlideContent({
                             {isCorrect ? "Bez pudła · Sektor fioletowy" : "Prawie! Telemetria nie kłamie"}
                         </div>
                         <p className="mt-1 text-sm font-medium text-white">{quiz.reveal}</p>
+                        {isLastQuiz && totalSteps > 1 && (
+                            <div className="mt-2.5 rounded-xl border border-white/12 bg-black/35 px-3 py-2 text-xs text-lime-200">
+                                <strong className="font-f1-mono text-white">
+                                    Koniec quizu: {scoreSoFar}/{totalSteps}
+                                </strong>{" "}
+                                — {finalVerdict}
+                            </div>
+                        )}
                         <button
                             type="button"
                             onClick={e => {
@@ -181,14 +213,15 @@ export function QuizSlideContent({
                             }}
                             className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-black uppercase tracking-wider text-black transition hover:bg-white/90 active:scale-95"
                         >
-                            Jedziemy dalej <ChevronRight className="h-4 w-4" />
+                            {isLastQuiz ? "Przejdź do podsumowania" : "Następne pytanie"}{" "}
+                            <ChevronRight className="h-4 w-4" />
                         </button>
                     </motion.div>
                 ) : (
                     <motion.div
                         key="skip"
                         variants={riseItem}
-                        className="mt-5 flex items-center justify-between text-xs text-purple-200/60"
+                        className="mt-4 flex items-center justify-between text-xs text-purple-200/60"
                     >
                         <span>Wybierz odpowiedź, aby odblokować wynik</span>
                         <button
@@ -427,6 +460,50 @@ export function AwardsDeckShowcase({
                                 );
                             })}
                         </div>
+
+                        {current.top3 && current.top3.length >= 2 && (
+                            <div className="relative mt-3.5 space-y-1.5 border-t border-white/12 pt-3">
+                                <div className="font-f1-mono text-[9px] font-bold uppercase tracking-[0.2em] text-white/55">
+                                    Podium kategorii
+                                </div>
+                                {current.top3.map(entry => {
+                                    const m = members.get(entry.userId);
+                                    if (!m) return null;
+                                    const isMe = entry.userId === viewerId;
+                                    return (
+                                        <div
+                                            key={`${entry.userId}-${entry.rank}`}
+                                            className="flex items-center gap-2 text-xs"
+                                        >
+                                            <span
+                                                className={clsx(
+                                                    "font-f1-mono flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-extrabold",
+                                                    entry.rank === 1
+                                                        ? "bg-amber-400 text-black"
+                                                        : entry.rank === 2
+                                                          ? "bg-zinc-300 text-black"
+                                                          : "bg-orange-600/80 text-white",
+                                                )}
+                                            >
+                                                {entry.rank}
+                                            </span>
+                                            <DriverAvatar src={m.avatar} name={m.name} size={18} />
+                                            <span
+                                                className={clsx(
+                                                    "min-w-0 flex-1 truncate",
+                                                    isMe ? "font-extrabold text-white" : "font-semibold text-white/80",
+                                                )}
+                                            >
+                                                {m.name}
+                                            </span>
+                                            <span className="font-f1-mono shrink-0 text-[11px] font-bold text-white/90 tabular-nums">
+                                                {entry.value}
+                                            </span>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
                     </motion.div>
                 </AnimatePresence>
             </div>
@@ -1017,6 +1094,334 @@ export function ShareCardFinale({
                     <RotateCcw className="h-3.5 w-3.5" /> Od nowa
                 </button>
             </motion.div>
+        </motion.div>
+    );
+}
+
+/* ───────────────────────── 5. Upgraded Gala Nagród Slide (Descriptions + Top 3) ───────────────────────── */
+type GalaFilter = "all" | "mine" | "podium";
+
+function GalaAwardCard({
+    award,
+    members,
+    viewerId,
+    index,
+}: {
+    award: SWAward;
+    members: Map<string, { name: string; avatar: string }>;
+    viewerId: string | null;
+    index: number;
+}) {
+    const reduced = useReducedMotion();
+    const tone = TONE_STYLES[award.tone];
+    const isWinner = viewerId ? award.winners.includes(viewerId) : false;
+    const myTop3Entry = viewerId ? award.top3?.find(e => e.userId === viewerId) : undefined;
+    const hasTop3 = Boolean(award.top3 && award.top3.length >= 2);
+
+    return (
+        <motion.article
+            initial={reduced ? { opacity: 1 } : { opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.42, delay: Math.min(index * 0.045, 0.35), ease: EASE_EXPO }}
+            className={clsx(
+                "relative overflow-hidden rounded-2xl border p-4",
+                tone.bg,
+                isWinner
+                    ? "border-white/65 ring-1 ring-white/30"
+                    : myTop3Entry
+                      ? "border-white/30"
+                      : tone.border,
+            )}
+        >
+            {/* Subtle corner accent glow */}
+            <div
+                className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full blur-2xl"
+                style={{ backgroundColor: tone.accent, opacity: 0.22 }}
+            />
+
+            {/* Header: Icon + Title + Viewer Status Badge */}
+            <div className="relative flex items-start gap-3">
+                <div
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-black/45"
+                    style={{ color: tone.accent }}
+                >
+                    <AwardBadgeIcon awardId={award.id} className="h-5 w-5" />
+                </div>
+
+                <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                        <h3
+                            className={clsx(
+                                "font-f1-display text-[24px] font-black uppercase leading-[0.95] tracking-[-0.01em]",
+                                tone.text,
+                            )}
+                        >
+                            {award.title}
+                        </h3>
+                        {isWinner ? (
+                            <span className="font-f1-mono shrink-0 rounded-full bg-white px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-black">
+                                Wygrana
+                            </span>
+                        ) : myTop3Entry ? (
+                            <span className="font-f1-mono shrink-0 rounded-full border border-white/25 bg-black/45 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-white">
+                                Ty: P{myTop3Entry.rank}
+                            </span>
+                        ) : null}
+                    </div>
+
+                    {/* Clear category description */}
+                    <p className="mt-1.5 text-[12px] leading-relaxed text-white/80">
+                        {award.description}
+                    </p>
+                </div>
+            </div>
+
+            {/* Top 3 Leaderboard (where it makes sense) OR Binary Winner Block */}
+            {hasTop3 && award.top3 ? (
+                <div className="relative mt-3.5 space-y-2 rounded-xl border border-white/10 bg-black/40 p-2.5">
+                    <div className="font-f1-mono flex items-center justify-between px-0.5 text-[9px] font-bold uppercase tracking-[0.2em] text-white/45">
+                        <span>Top {award.top3.length} w kategorii</span>
+                        <span>Wynik</span>
+                    </div>
+                    {award.top3.map((entry, rowIdx) => {
+                        const m = members.get(entry.userId);
+                        if (!m) return null;
+                        const isMe = entry.userId === viewerId;
+                        const isFirst = entry.rank === 1;
+                        return (
+                            <div
+                                key={`${entry.userId}-${rowIdx}`}
+                                className={clsx(
+                                    "rounded-lg px-2 py-1.5",
+                                    isMe
+                                        ? "bg-white/[0.11] ring-1 ring-white/25"
+                                        : isFirst
+                                          ? "bg-white/[0.05]"
+                                          : "bg-transparent",
+                                )}
+                            >
+                                <div className="flex items-center gap-2">
+                                    <span
+                                        className={clsx(
+                                            "font-f1-mono flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-extrabold tabular-nums",
+                                            entry.rank === 1
+                                                ? "bg-amber-400 text-black"
+                                                : entry.rank === 2
+                                                  ? "bg-zinc-300 text-black"
+                                                  : "bg-orange-600/85 text-white",
+                                        )}
+                                    >
+                                        {entry.rank}
+                                    </span>
+                                    <DriverAvatar src={m.avatar} name={m.name} size={22} />
+                                    <span
+                                        className={clsx(
+                                            "min-w-0 flex-1 truncate text-xs",
+                                            isFirst || isMe ? "font-extrabold text-white" : "font-semibold text-white/80",
+                                        )}
+                                    >
+                                        {m.name}
+                                    </span>
+                                    {isMe && (
+                                        <span className="font-f1-mono shrink-0 rounded bg-white px-1.5 py-0.5 text-[8px] font-black uppercase text-black">
+                                            Ty
+                                        </span>
+                                    )}
+                                    <span
+                                        className={clsx(
+                                            "font-f1-mono shrink-0 text-[11px] font-bold tabular-nums",
+                                            isFirst ? "text-white" : "text-white/75",
+                                        )}
+                                    >
+                                        {entry.value}
+                                    </span>
+                                </div>
+                                {/* Proportional comparison bar */}
+                                <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-white/10">
+                                    <motion.div
+                                        className="h-full rounded-full"
+                                        style={{
+                                            backgroundColor: tone.accent,
+                                            opacity: isFirst ? 0.95 : entry.rank === 2 ? 0.6 : 0.4,
+                                        }}
+                                        initial={{ width: reduced ? `${entry.barPercent}%` : 0 }}
+                                        animate={{ width: `${entry.barPercent}%` }}
+                                        transition={{
+                                            duration: 0.7,
+                                            delay: Math.min(index * 0.04, 0.25) + rowIdx * 0.08,
+                                            ease: EASE_EXPO,
+                                        }}
+                                    />
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            ) : (
+                <div className="relative mt-3 rounded-xl border border-white/10 bg-black/35 px-3 py-2.5">
+                    <div className="font-f1-mono text-xs font-extrabold text-white">{award.value}</div>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        {award.winners.map(id => {
+                            const m = members.get(id);
+                            if (!m) return null;
+                            return (
+                                <span
+                                    key={id}
+                                    className={clsx(
+                                        "inline-flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-2.5 text-[11px] font-bold",
+                                        id === viewerId ? "bg-white text-black" : "bg-black/50 text-white",
+                                    )}
+                                >
+                                    <DriverAvatar src={m.avatar} name={m.name} size={18} />
+                                    {m.name}
+                                </span>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+        </motion.article>
+    );
+}
+
+export function GalaAwardsSlide({
+    year,
+    awards,
+    members,
+    viewerId,
+}: {
+    year: number;
+    awards: SWAward[];
+    members: Map<string, { name: string; avatar: string }>;
+    viewerId: string | null;
+}) {
+    const [filter, setFilter] = useState<GalaFilter>("all");
+
+    const myWonCount = viewerId ? awards.filter(a => a.winners.includes(viewerId)).length : 0;
+    const myPodiumCount = viewerId
+        ? awards.filter(
+              a => a.winners.includes(viewerId) || a.top3?.some(e => e.userId === viewerId),
+          ).length
+        : 0;
+
+    const visibleAwards = awards.filter(a => {
+        if (filter === "mine" && viewerId) return a.winners.includes(viewerId);
+        if (filter === "podium" && viewerId) {
+            return a.winners.includes(viewerId) || Boolean(a.top3?.some(e => e.userId === viewerId));
+        }
+        return true;
+    });
+
+    return (
+        <motion.div
+            className="relative z-10 mx-auto flex h-full w-full max-w-md flex-col justify-start px-5 pb-16 pt-16"
+            variants={slideStagger}
+            initial="hidden"
+            animate="visible"
+        >
+            <motion.h2
+                variants={riseItem}
+                className="font-f1-display text-[40px] font-black uppercase leading-[0.9] tracking-[-0.02em] text-white"
+            >
+                Gala nagród <span className="text-purple-400">{year}</span>
+            </motion.h2>
+
+            <motion.p variants={riseItem} className="mt-1.5 text-xs text-purple-100/75">
+                {viewerId && myPodiumCount > 0 ? (
+                    <>
+                        {awards.length} kategorii ·{" "}
+                        <span className="font-bold text-white">{myWonCount} wygranych</span> i{" "}
+                        <span className="font-bold text-purple-200">{myPodiumCount}× w Top 3</span>
+                    </>
+                ) : (
+                    <>Wszystkie {awards.length} statuetek z opisami i podium w każdej kategorii</>
+                )}
+            </motion.p>
+
+            {/* Filter Pills */}
+            {viewerId && myPodiumCount > 0 && (
+                <motion.div
+                    variants={riseItem}
+                    className="mt-3 flex flex-wrap gap-1.5"
+                    data-interactive
+                >
+                    <button
+                        type="button"
+                        onClick={e => {
+                            e.stopPropagation();
+                            setFilter("all");
+                        }}
+                        className={clsx(
+                            "font-f1-mono rounded-full border px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider transition",
+                            filter === "all"
+                                ? "border-white bg-white text-black"
+                                : "border-white/15 bg-black/35 text-white/75 hover:text-white",
+                        )}
+                    >
+                        Wszystkie ({awards.length})
+                    </button>
+                    {myWonCount > 0 && (
+                        <button
+                            type="button"
+                            onClick={e => {
+                                e.stopPropagation();
+                                setFilter("mine");
+                            }}
+                            className={clsx(
+                                "font-f1-mono rounded-full border px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider transition",
+                                filter === "mine"
+                                    ? "border-amber-300 bg-amber-300 text-black"
+                                    : "border-white/15 bg-black/35 text-white/75 hover:text-white",
+                            )}
+                        >
+                            Wygrane ({myWonCount})
+                        </button>
+                    )}
+                    {myPodiumCount > myWonCount && (
+                        <button
+                            type="button"
+                            onClick={e => {
+                                e.stopPropagation();
+                                setFilter("podium");
+                            }}
+                            className={clsx(
+                                "font-f1-mono rounded-full border px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider transition",
+                                filter === "podium"
+                                    ? "border-purple-300 bg-purple-300 text-black"
+                                    : "border-white/15 bg-black/35 text-white/75 hover:text-white",
+                            )}
+                        >
+                            Moje Top 3 ({myPodiumCount})
+                        </button>
+                    )}
+                </motion.div>
+            )}
+
+            {/* Scrollable Ceremony Feed */}
+            <div className="relative mt-3.5 min-h-0 flex-1">
+                <div
+                    className="summary-scroll -mx-1 h-full space-y-3 overflow-y-auto overscroll-contain px-1 pb-8"
+                    data-scroll
+                >
+                    {visibleAwards.map((award, idx) => (
+                        <GalaAwardCard
+                            key={award.id}
+                            award={award}
+                            members={members}
+                            viewerId={viewerId}
+                            index={idx}
+                        />
+                    ))}
+                </div>
+                {/* Soft bottom scroll hint gradient */}
+                <div
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-8"
+                    style={{
+                        background:
+                            "linear-gradient(to top, rgba(17, 11, 30, 0.92) 0%, rgba(17, 11, 30, 0) 100%)",
+                    }}
+                />
+            </div>
         </motion.div>
     );
 }
