@@ -227,3 +227,71 @@
 .w-d6 { animation-delay: 0.8s; }
 .w-d7 { animation-delay: 0.95s; }
 .w-d8 { animation-delay: 1.1s; }
+
+/* ── Season Summary Typography & Surface Utilities ──────────────── */
+.season-summary-root {
+  --font-display: var(--font-f1-display), sans-serif;
+  --font-sans: var(--font-f1-sans), system-ui, sans-serif;
+  --font-mono: var(--font-f1-mono), ui-monospace, monospace;
+}
+
+.season-summary-root ::selection {
+  background-color: rgba(230, 0, 0, 0.4);
+  color: #ffffff;
+}
+
+.font-f1-display {
+  font-family: var(--font-f1-display), sans-serif;
+}
+
+.font-f1-mono {
+  font-family: var(--font-f1-mono), ui-monospace, monospace;
+}
+
+@keyframes marquee-scroll {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+
+.animate-marquee {
+  animation: marquee-scroll 22s linear infinite;
+}
+
+@keyframes speed-streak {
+  0% { transform: translate3d(-120%, 0, 0); opacity: 0; }
+  20% { opacity: 0.65; }
+  80% { opacity: 0.65; }
+  100% { transform: translate3d(220%, 0, 0); opacity: 0; }
+}
+
+.animate-speed-streak {
+  animation: speed-streak var(--streak-dur, 2.8s) cubic-bezier(0.22, 1, 0.36, 1) var(--streak-delay, 0s) infinite;
+}
+
+@keyframes foil-sheen {
+  0% { transform: translateX(-140%) skewX(-24deg); }
+  100% { transform: translateX(240%) skewX(-24deg); }
+}
+
+.animate-foil-sheen {
+  animation: foil-sheen 4.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee,
+  .animate-speed-streak,
+  .animate-foil-sheen {
+    animation: none !important;
+  }
+}
+
+.summary-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.summary-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.summary-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 9999px;
+}

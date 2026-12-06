@@ -105,6 +105,14 @@ export type SWStanding = {
 
 export type SWRoundPoint = { round: number; label: string; points: number; cumulative: number; rank: number };
 
+export type SWQuiz = {
+    question: string;
+    subtitle: string;
+    options: { id: string; label: string; meta?: string }[];
+    correctId: string;
+    reveal: string;
+};
+
 export type SWPersonal = {
     points: number;
     rank: number;
@@ -123,12 +131,24 @@ export type SWPersonal = {
     avgDeviation: number;
     best: { label: string; points: number } | null;
     worst: { label: string; points: number } | null;
-    favouriteP1Pick: { driver: string; count: number; total: number; actualWins: number } | null;
-    bestDriver: { driver: string; points: number } | null;
-    nemesisDriver: { driver: string; avgError: number } | null;
+    favouriteP1Pick: { driver: string; count: number; total: number; actualWins: number; color: string | null } | null;
+    bestDriver: { driver: string; points: number; color: string | null } | null;
+    nemesisDriver: { driver: string; avgError: number; color: string | null } | null;
     history: SWRoundPoint[];
     bestRank: number;
     worstRank: number;
+    momentum: {
+        climb: number;
+        leaderRounds: number;
+        firstHalfAvg: number;
+        secondHalfAvg: number;
+    };
+    dna: {
+        precision: number;
+        consistency: number;
+        boldness: number;
+        clutch: number;
+    };
     seasonPrediction: {
         predictedChampion: string | null;
         championCorrect: boolean;
@@ -137,7 +157,7 @@ export type SWPersonal = {
         score: number;
         maxScore: number;
         rankInGroup: number;
-        top: { pos: number; driver: string; actualPos: number | null }[];
+        top: { pos: number; driver: string; actualPos: number | null; color: string | null }[];
     } | null;
     seasonExtras: { label: string; predicted: string; actual: string; correct: boolean }[];
     awardIds: string[];
@@ -152,10 +172,11 @@ export type SWGroup = {
     totalPoints: number;
     totalPerfects: number;
     avgPerRace: number;
-    mostPickedWinner: { driver: string; count: number; percent: number } | null;
-    actualStandings: { driver: string; team: string; points: number; wins: number }[];
-    underrated: { driver: string; diff: number } | null;
-    overrated: { driver: string; diff: number } | null;
+    mostPickedWinner: { driver: string; count: number; percent: number; color: string | null } | null;
+    topP1Picks: { driver: string; count: number; percent: number; color: string | null }[];
+    actualStandings: { driver: string; team: string; points: number; wins: number; color: string | null }[];
+    underrated: { driver: string; diff: number; color: string | null } | null;
+    overrated: { driver: string; diff: number; color: string | null } | null;
     hardestRace: { label: string; avg: number } | null;
     easiestRace: { label: string; avg: number } | null;
     championPickedBy: number; // how many members predicted the actual champion
@@ -170,6 +191,7 @@ export type SeasonWrappedData = {
     group: SWGroup;
     awards: SWAward[];
     me: SWPersonal | null;
+    quiz: SWQuiz | null;
 };
 
 // ───────────────────────── Helpers ─────────────────────────
@@ -251,6 +273,7 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
     const { users, drivers, races, scores, seasonVotes } = input;
     const driverMap = new Map(drivers.map(d => [d.slug, d]));
     const dName = (slug: string | null | undefined) => (slug ? driverMap.get(slug)?.name ?? slug : "—");
+    const dColor = (slug: string | null | undefined) => (slug ? driverMap.get(slug)?.color ?? null : null);
 
     const completedRaces = races.filter(r => r.completed || r.sprintCompleted).sort((a, b) => a.round - b.round);
     const raceByRound = new Map(races.map(r => [r.round, r]));
@@ -808,7 +831,14 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
             groupP1Total += c;
         }
     }
-    const topP1 = [...groupP1.entries()].sort((a, b) => b[1] - a[1])[0];
+    const topP1Sorted = [...groupP1.entries()].sort((a, b) => b[1] - a[1]);
+    const topP1 = topP1Sorted[0];
+    const topP1Picks = topP1Sorted.slice(0, 3).map(([slug, count]) => ({
+        driver: dName(slug),
+        count,
+        percent: Math.round((count / Math.max(1, groupP1Total)) * 100),
+        color: dColor(slug),
+    }));
 
     // Under/over-rated: group avg predicted position vs avg actual position (GP only)
     const predAgg = new Map<string, { pred: number; act: number; n: number }>();
@@ -842,16 +872,18 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
         totalPerfects: all.reduce((s, m) => s + m.perfects, 0),
         avgPerRace: Math.round(mean(gpScores.map(s => s.totalPoints))),
         mostPickedWinner: topP1
-            ? { driver: dName(topP1[0]), count: topP1[1], percent: Math.round((topP1[1] / Math.max(1, groupP1Total)) * 100) }
+            ? { driver: dName(topP1[0]), count: topP1[1], percent: Math.round((topP1[1] / Math.max(1, groupP1Total)) * 100), color: dColor(topP1[0]) }
             : null,
+        topP1Picks,
         actualStandings: actualOrder.slice(0, 10).map(slug => ({
             driver: dName(slug),
             team: driverMap.get(slug)?.teamName ?? "",
             points: champPts.get(slug) ?? 0,
             wins: champWins.get(slug) ?? 0,
+            color: dColor(slug),
         })),
-        underrated: underrated && underrated.diff > 0 ? { driver: dName(underrated.d), diff: underrated.diff } : null,
-        overrated: overrated && overrated.diff < 0 ? { driver: dName(overrated.d), diff: -overrated.diff } : null,
+        underrated: underrated && underrated.diff > 0 ? { driver: dName(underrated.d), diff: underrated.diff, color: dColor(underrated.d) } : null,
+        overrated: overrated && overrated.diff < 0 ? { driver: dName(overrated.d), diff: -overrated.diff, color: dColor(overrated.d) } : null,
         hardestRace: hardest ? { label: labelOf(hardest.round), avg: round1(hardest.avg) } : null,
         easiestRace: easiest ? { label: labelOf(easiest.round), avg: round1(easiest.avg) } : null,
         championPickedBy: champPickers.length,
@@ -894,7 +926,7 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
                 rankInGroup: predRanks.get(vm) ?? 0,
                 top: sv.slice(0, 5).map((v, i) => {
                     const a = actualOrder.indexOf(v.driverId);
-                    return { pos: i + 1, driver: dName(v.driverId), actualPos: a === -1 ? null : a + 1 };
+                    return { pos: i + 1, driver: dName(v.driverId), actualPos: a === -1 ? null : a + 1, color: dColor(v.driverId) };
                 }),
             };
         }
@@ -936,6 +968,26 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
         }
 
         const avgDev = round1(mean(vm.deviations));
+        const pctOf = (val: number, vals: number[], invert = false) => {
+            if (vals.length <= 1) return 68;
+            const min = Math.min(...vals);
+            const max = Math.max(...vals);
+            if (max === min) return 68;
+            const raw = (val - min) / (max - min);
+            return Math.round(24 + (invert ? 1 - raw : raw) * 74);
+        };
+        const firstHalfPts = history.slice(0, Math.max(1, half)).map(h => h.points);
+        const secondHalfPts = history.slice(Math.max(1, half)).map(h => h.points);
+        const dna = {
+            precision: pctOf(avgDev, all.map(x => round1(mean(x.deviations))), true),
+            consistency: pctOf(vm.std, all.map(x => x.std), true),
+            boldness: pctOf(vm.contrarian, all.map(x => x.contrarian)),
+            clutch: pctOf(
+                vm.roundWins * 3 + vm.bonusP1Count * 2 + vm.podiumCount * 4 + vm.lastN * 0.05,
+                all.map(x => x.roundWins * 3 + x.bonusP1Count * 2 + x.podiumCount * 4 + x.lastN * 0.05),
+            ),
+        };
+
         me = {
             points: vm.total,
             rank: myRank,
@@ -955,17 +1007,67 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
             best: vm.maxRace ? { label: labelOf(vm.maxRace.round), points: vm.maxRace.points } : null,
             worst: vm.minRace ? { label: labelOf(vm.minRace.round), points: vm.minRace.points } : null,
             favouriteP1Pick: favP1
-                ? { driver: dName(favP1[0]), count: favP1[1], total: vm.p1Total, actualWins: vm.p1PickWins.get(favP1[0]) ?? 0 }
+                ? { driver: dName(favP1[0]), count: favP1[1], total: vm.p1Total, actualWins: vm.p1PickWins.get(favP1[0]) ?? 0, color: dColor(favP1[0]) }
                 : null,
-            bestDriver: bestDriver ? { driver: dName(bestDriver[0]), points: bestDriver[1] } : null,
-            nemesisDriver: nemesis ? { driver: dName(nemesis.d), avgError: round1(nemesis.avg) } : null,
+            bestDriver: bestDriver ? { driver: dName(bestDriver[0]), points: bestDriver[1], color: dColor(bestDriver[0]) } : null,
+            nemesisDriver: nemesis ? { driver: dName(nemesis.d), avgError: round1(nemesis.avg), color: dColor(nemesis.d) } : null,
             history,
             bestRank: vm.rankHistory.length ? Math.min(...vm.rankHistory) : myRank,
             worstRank: vm.rankHistory.length ? Math.max(...vm.rankHistory) : myRank,
+            momentum: {
+                climb: vm.climb,
+                leaderRounds: vm.leaderRounds,
+                firstHalfAvg: round1(mean(firstHalfPts)),
+                secondHalfAvg: round1(mean(secondHalfPts)),
+            },
+            dna,
             seasonPrediction,
             seasonExtras,
             awardIds: awards.filter(a => a.winners.includes(vm.id)).map(a => a.id),
             persona: persona(vm, all, avgDev),
+        };
+    }
+
+    // ───────────────────────── Interactive Quiz ─────────────────────────
+    let quiz: SWQuiz | null = null;
+    if (vm && vm.maxRace && vm.raceScores.length >= 3) {
+        const sortedRaces = [...vm.raceScores].sort((a, b) => b.points - a.points);
+        const bestRace = sortedRaces[0];
+        const midRace = sortedRaces[Math.floor(sortedRaces.length / 2)];
+        const lowRace = sortedRaces[sortedRaces.length - 1];
+        const uniqueChoices = [bestRace, midRace, lowRace].filter(
+            (r, idx, arr) => arr.findIndex(o => o.round === r.round) === idx,
+        );
+        if (uniqueChoices.length === 3 && bestRace.points > midRace.points) {
+            // Deterministic order based on user id hash so it doesn't always put answer first
+            const seed = vm.id.split("").reduce((s, c) => s + c.charCodeAt(0), 0);
+            const ordered = [...uniqueChoices].sort((a, b) => ((a.round * 31 + seed) % 17) - ((b.round * 31 + seed) % 17));
+            quiz = {
+                question: "Które Grand Prix dało Ci najwięcej punktów?",
+                subtitle: "Sprawdź swoją pamięć zanim odsłonimy pełną telemetrię",
+                options: ordered.map(r => ({
+                    id: String(r.round),
+                    label: labelOf(r.round),
+                    meta: `Runda ${r.round}`,
+                })),
+                correctId: String(bestRace.round),
+                reveal: `${labelOf(bestRace.round)} — zdobyłeś wtedy aż ${bestRace.points} pkt!`,
+            };
+        }
+    }
+    if (!quiz && topP1Picks.length >= 3) {
+        const winner = topP1Picks[0];
+        const ordered = [topP1Picks[1], topP1Picks[0], topP1Picks[2]];
+        quiz = {
+            question: "Na kogo cała grupa stawiała najczęściej jako zwycięzcę?",
+            subtitle: "Szybki test intuicji przed dalszą częścią podsumowania",
+            options: ordered.map(p => ({
+                id: p.driver,
+                label: p.driver,
+                meta: "Faworyt P1",
+            })),
+            correctId: winner.driver,
+            reveal: `${winner.driver} zebrał ${winner.count} typów na P1 (${winner.percent}% wszystkich głosów grupy).`,
         };
     }
 
@@ -978,6 +1080,7 @@ export function computeSeasonWrapped(input: SWInput): SeasonWrappedData {
         group,
         awards,
         me,
+        quiz,
     };
 }
 
